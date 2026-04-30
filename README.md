@@ -1,0 +1,100 @@
+# HP-Deploy
+
+轻量级类 Jenkins 运维部署工具，基于 Python + SQLite + FastAPI + React。
+
+## 功能
+
+- JWT 登录，首启自动创建 `xadmin / admin123`
+- 超级管理员 / 普通用户两种角色
+- 用户管理、任务分组管理
+- 主机管理、SSH 测试连接、Web SSH 终端
+- 部署任务 CRUD、复制、参数化（文本 / 下拉，支持多选）
+- 任务执行、历史记录、实时控制台输出
+- 执行日志下载/预览
+- 远端业务日志目录浏览、在线预览、tail -f WebSocket 跟随
+
+## 启动后端
+
+```bat
+run-backend.bat
+```
+
+后端地址：`http://localhost:8000`
+API 文档：`http://localhost:8000/docs`
+
+后端配置通过 `HP_DEPLOY_` 前缀环境变量读取。默认会按顺序加载项目根目录或 `backend/` 下的 `.env` 与 `.env.{HP_DEPLOY_ENV}`；也可以设置 `HP_DEPLOY_ENV_FILE` 指定配置文件。
+
+## 启动前端
+
+```bat
+run-frontend.bat
+```
+
+前端地址：`http://localhost:5173`
+
+## 默认账号
+
+- 用户名：`xadmin`
+- 密码：`admin123`
+
+首次登录后请修改密码。
+
+## 数据目录
+
+运行时数据位于 `data/`：
+
+- `hp-deploy.sqlite3`：SQLite 数据库
+- `secret.key`：敏感字段加密密钥
+- `logs/`：执行日志
+
+## 数据库迁移
+
+后端已接入 Alembic。服务启动时默认执行 `alembic upgrade head`，再初始化管理员、系统设置和执行恢复逻辑。
+
+手动执行迁移：
+
+```bat
+cd backend
+alembic -c alembic.ini upgrade head
+```
+
+生成新的迁移文件：
+
+```bat
+cd backend
+alembic -c alembic.ini revision --autogenerate -m "change description"
+```
+
+## Docker Compose 部署
+
+先创建生产配置：
+
+```bat
+copy .env.production.example .env.production
+```
+
+修改 `.env.production` 中的 `HP_DEPLOY_JWT_SECRET`、管理员初始密码、端口和跨域地址后启动：
+
+```bat
+docker-start.bat
+```
+
+停止：
+
+```bat
+docker-stop.bat
+```
+
+Linux/macOS 可使用：
+
+```sh
+sh scripts/docker-start.sh production
+sh scripts/docker-stop.sh production
+```
+
+Compose 默认暴露：
+
+- 前端：`http://localhost:8080`
+- 后端 API：`http://localhost:8000`
+
+前端容器会在启动时生成 `config.js`，可通过 `.env.production` 中的 `FRONTEND_API_BASE` 和 `FRONTEND_WS_BASE` 调整运行时 API / WebSocket 地址。

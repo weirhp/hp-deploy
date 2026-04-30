@@ -1,0 +1,35 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    image: hp-deploy-backend:latest
+    restart: unless-stopped
+    environment:
+      HP_DEPLOY_ENV: "${HP_DEPLOY_ENV:-production}"
+      HP_DEPLOY_DEBUG: "${HP_DEPLOY_DEBUG:-false}"
+      HP_DEPLOY_DATABASE_URL: "${HP_DEPLOY_DATABASE_URL:-sqlite:////app/data/hp-deploy.sqlite3}"
+      HP_DEPLOY_SECRET_KEY_FILE: "${HP_DEPLOY_SECRET_KEY_FILE:-/app/data/secret.key}"
+      HP_DEPLOY_EXEC_LOG_DIR: "${HP_DEPLOY_EXEC_LOG_DIR:-/app/data/logs}"
+      HP_DEPLOY_JWT_SECRET: "${HP_DEPLOY_JWT_SECRET:-change-me-please-use-a-long-random-secret}"
+      HP_DEPLOY_BOOTSTRAP_ADMIN_USERNAME: "${HP_DEPLOY_BOOTSTRAP_ADMIN_USERNAME:-xadmin}"
+      HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD: "${HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD:-admin123}"
+      HP_DEPLOY_CORS_ORIGINS: '${HP_DEPLOY_CORS_ORIGINS:-["http://localhost:8080","http://127.0.0.1:8080"]}'
+      HP_DEPLOY_RUN_MIGRATIONS_ON_STARTUP: "${HP_DEPLOY_RUN_MIGRATIONS_ON_STARTUP:-true}"
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+    image: hp-deploy-frontend:latest
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      BACKEND_URL: "http://backend:8000"
+      API_BASE: "${FRONTEND_API_BASE:-/api}"
+      WS_BASE: "${FRONTEND_WS_BASE:-auto}"
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"

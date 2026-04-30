@@ -1,0 +1,82 @@
+﻿import React, { useEffect, useRef, useState } from 'react'
+import Editor from '@monaco-editor/react'
+import { Activity, FileCode2, FileText, Folder, FolderOpen, Loader2, Minus, Plus, RefreshCw, Save, Search, Settings, TerminalSquare, Trash2, X } from 'lucide-react'
+import { Terminal } from 'xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { api, wsUrl } from '../api'
+import { useAsync } from '../hooks/useAsync'
+import { Empty, Field, Modal, Page, FullInlineLoader, SelectBox } from '../components/ui'
+
+export function Hosts({ onOpenFiles, onOpenTerminal }) {
+  const emptyHost = {name:'',address:'',port:22,username:'',auth_type:'password',credential_id:'',password:'',private_key:'',description:''}
+  const [rows,setRows]=useState([]), [keys,setKeys]=useState([]), [q,setQ]=useState(''), [form,setForm]=useState(emptyHost), [creating,setCreating]=useState(false), [message,setMessage]=useState('')
+  const { loading, error, run } = useAsync(async()=>{setRows(await api('/hosts')); setKeys(await api('/ssh-keys'))})
+  useEffect(() => { run() }, [])
+  const filtered = rows.filter(h => !q || [h.name,h.address,h.username,h.description].some(v => (v || '').toLowerCase().includes(q.toLowerCase())))
+  async function add(){
+    if (form.auth_type === 'key' && !form.credential_id) { setMessage('请选择 SSH 密钥'); return }
+    const payload = {...form, credential_id: form.auth_type === 'key' && form.credential_id ? Number(form.credential_id) : null}
+    await api('/hosts',{method:'POST',body:JSON.stringify(payload)})
+    setForm(emptyHost); setCreating(false); run()
+  }
+  async function test(h){ setMessage(`正在测试 ${h.name}...`); const r=await api(`/hosts/${h.id}/test`,{method:'POST'}); setMessage(`${h.name}: ${r.ok ? '连接成功' : '连接失败'} ${r.stderr || r.stdout || ''}`) }
+  return <Page title="主机管理" desc="搜索、管理 SSH 主机，打开 Web 终端并在线查看编辑系统文件。" actions={<button onClick={()=>setCreating(true)}><Plus size={15}/>新增主机</button>}>
+    <div className="card"><div className="card-body">
+      <div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索主机名称、地址、SSH 用户..."/><button className="secondary" onClick={run}><RefreshCw size={15}/>刷新</button></div>
+      {message && <div className="notice" style={{marginBottom:12}}>{message}</div>}{error && <div className="error">{error}</div>}
+      {loading ? <FullInlineLoader/> : filtered.length ? <div className="table-wrap"><table><thead><tr><th>主机</th><th>地址</th><th>认证</th><th>操作</th></tr></thead><tbody>{filtered.map(h=><tr key={h.id}><td><strong>{h.name}</strong><div className="muted small">{h.description||'无描述'}</div></td><td>{h.username}@{h.address}:{h.port}</td><td><span className="badge">{h.auth_type === 'key' ? '密钥' : '密码'}</span>{h.credential && <div className="muted small">{h.credential.name}</div>}</td><td><div className="actions"><button className="secondary" onClick={()=>test(h)}><Activity size={15}/>测试</button><button onClick={()=>onOpenTerminal(h)}><TerminalSquare size={15}/>打开终端</button><button className="ghost" onClick={()=>onOpenFiles(h)}><FileCode2 size={15}/>系统文件</button></div></td></tr>)}</tbody></table></div> : <Empty text="暂无主机，点击右上角新增主机。"/>}
+    </div></div>
+    {creating && <HostCreateModal form={form} setForm={setForm} keys={keys} onSave={add} onClose={()=>setCreating(false)}/>}
+  </Page>
+}
+
+function HostCreateModal({ form, setForm, keys, onSave, onClose }) {
+  return <Modal title="新增主机" onClose={onClose} footer={<><button className="secondary" onClick={onClose}>取消</button><button onClick={onSave}>保存主机</button></>} small>
+    <div className="form-row"><Field label="主机名称"><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></Field><Field label="IP / 域名"><input value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></Field></div>
+    <div className="form-row"><Field label="端口"><input type="number" value={form.port} onChange={e=>setForm({...form,port:+e.target.value})}/></Field><Field label="SSH 用户"><input value={form.username} onChange={e=>setForm({...form,username:e.target.value})}/></Field></div>
+    <div className="field"><label>认证方式</label><SelectBox value={form.auth_type} onChange={v=>setForm({...form,auth_type:v})} items={[{value:'password', label:'密码'}, {value:'key', label:'密钥'}]}/></div>
+    {form.auth_type === 'password' ? <Field label="密码"><textarea value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></Field> : <div className="field"><label>SSH 密钥</label><SelectBox value={form.credential_id || ''} onChange={v=>setForm({...form,credential_id:v ? +v : ''})} placeholder="请选择密钥" items={keys.map(k=>({value:k.id, label:k.name}))}/></div>}
+    <Field label="描述"><textarea value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></Field>
+  </Modal>
+}
+
+export function HostFilesModal({ host, minimized, zIndex, onClose, onMinimize }) {
+  const [itemsByPath,setItemsByPath]=useState({}), [collapsedPaths,setCollapsedPaths]=useState(new Set()), [selected,setSelected]=useState(null), [content,setContent]=useState(''), [message,setMessage]=useState(''), [dirLoadingPath,setDirLoadingPath]=useState(''), [fileLoading,setFileLoading]=useState(false), [pathInput,setPathInput]=useState('/'), [fileMenuOpen,setFileMenuOpen]=useState(false), [confirmDelete,setConfirmDelete]=useState(false)
+  const editorRef = useRef(null)
+  const fileMenuRef = useRef(null)
+  useEffect(()=>{loadDir('/')},[])
+  useEffect(()=>{
+    if(!fileMenuOpen) return
+    function closeMenu(e){ if(!fileMenuRef.current?.contains(e.target)) setFileMenuOpen(false) }
+    document.addEventListener('pointerdown', closeMenu)
+    return ()=>document.removeEventListener('pointerdown', closeMenu)
+  },[fileMenuOpen])
+  async function loadDir(path){ const target = path || '/'; setDirLoadingPath(target); setMessage(''); try{ const rows = await api(`/hosts/${host.id}/files/list?path=${encodeURIComponent(target)}`); setItemsByPath(v=>({...v,[target]:rows})); setCollapsedPaths(v=>{ const next = new Set(v); next.delete(target); return next }); setPathInput(target) } catch(e){ setMessage(e.message || String(e)) } finally{ setDirLoadingPath('') } }
+  async function openPath(){ const path = pathInput.trim() || '/'; setFileLoading(true); try{ const r = await api(`/hosts/${host.id}/files/read?path=${encodeURIComponent(path)}`); setSelected({name:path.split('/').pop() || '/', path, type:'file', size:r.size}); setContent(r.content); editorRef.current?.setScrollTop(0); editorRef.current?.setPosition({lineNumber:1,column:1}) } catch { await loadDir(path) } finally { setFileLoading(false) } }
+  async function toggleDir(item){ setPathInput(item.path); if(itemsByPath[item.path] && !collapsedPaths.has(item.path)){ setCollapsedPaths(v=>new Set(v).add(item.path)); return } setCollapsedPaths(v=>{ const next = new Set(v); next.delete(item.path); return next }); await loadDir(item.path) }
+  async function openItem(item){ if(item.type === 'dir'){ setPathInput(item.path); return } if(item.type !== 'file'){ setMessage('该类型文件暂不支持在线查看'); return } setSelected(item); setPathInput(item.path); setMessage(''); setFileLoading(true); try{ const r = await api(`/hosts/${host.id}/files/read?path=${encodeURIComponent(item.path)}`); setContent(r.content); editorRef.current?.setScrollTop(0); editorRef.current?.setPosition({lineNumber:1,column:1}) } catch(e){ setContent(''); setMessage(e.message || String(e)) } finally { setFileLoading(false) } }
+  async function saveFile(){ if(!selected) return; await api(`/hosts/${host.id}/files/write?path=${encodeURIComponent(selected.path)}`,{method:'PUT',body:JSON.stringify({content})}); setMessage('保存成功') }
+  async function deleteFile(){ if(!selected) return; await api(`/hosts/${host.id}/files?path=${encodeURIComponent(selected.path)}`,{method:'DELETE'}); setConfirmDelete(false); setMessage('删除成功'); const parent = parentPath(selected.path); setSelected(null); setContent(''); setPathInput(parent); await loadDir(parent) }
+  function parentPath(path){ const parts = path.split('/').filter(Boolean); parts.pop(); return '/' + parts.join('/') }
+  function language(path){ const ext = path?.split('.').pop()?.toLowerCase(); return ({js:'javascript',jsx:'javascript',ts:'typescript',tsx:'typescript',py:'python',sh:'shell',bash:'shell',json:'json',yml:'yaml',yaml:'yaml',html:'html',css:'css',md:'markdown',xml:'xml',sql:'sql'}[ext] || 'plaintext') }
+  function renderTree(path='/') {
+    const rows = itemsByPath[path] || []
+    return <div className="tree-list">{rows.map(item=>{
+      const dirOpen = item.type === 'dir' && itemsByPath[item.path] && !collapsedPaths.has(item.path)
+      return <div key={item.path}><button className={`tree-item ${selected?.path===item.path?'active':''}`} onClick={()=>openItem(item)} onDoubleClick={()=>item.type==='dir'&&toggleDir(item)}><span className="tree-name">{item.type==='dir' ? (dirOpen ? <FolderOpen size={15}/> : <Folder size={15}/>) : <FileText size={15}/>}<span>{item.name}</span>{dirLoadingPath===item.path && <Loader2 className="tree-spinner" size={13}/>}</span><span className="muted small">{item.type==='file'?`${item.size} bytes`:''}</span></button>{dirOpen && <div className="tree-child">{renderTree(item.path)}</div>}</div>
+    })}</div>
+  }
+  const busy = Boolean(dirLoadingPath) || fileLoading
+  return <>
+    <div className={`fullscreen-window ${minimized ? 'minimized' : ''}`} style={{zIndex}}>
+      <div className="fullscreen-titlebar"><div><strong>系统文件 - {host.name}</strong><div className="muted small">{selected?.path || '浏览远程主机文件系统'}</div></div><div className="actions"><button className="ghost icon-btn" title="最小化" onClick={onMinimize}><Minus size={16}/></button><button className="ghost icon-btn" title="关闭" onClick={onClose}><X size={16}/></button></div></div>
+      <div className="file-manager fullscreen-file-manager">
+        <aside className="file-tree"><div className="sticky-tools"><div className="path-row"><input value={pathInput} onChange={e=>setPathInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')openPath()}} placeholder="输入文件或目录路径，如 /etc/hosts"/><button className="icon-btn" title="打开路径" disabled={busy} onClick={openPath}>{fileLoading ? <Loader2 className="tree-spinner" size={15}/> : <FolderOpen size={15}/>}</button><button className="icon-btn ghost" title="刷新目录" disabled={Boolean(dirLoadingPath)} onClick={()=>loadDir(pathInput || '/')}>{dirLoadingPath ? <Loader2 className="tree-spinner" size={14}/> : <RefreshCw size={14}/>}</button></div></div><div className="tree-scroll">{renderTree('/')}</div></aside>
+        <section className="file-editor"><div className="editor-toolbar"><div className="path-row"><input value={pathInput} onChange={e=>setPathInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')openPath()}} placeholder="手动输入文件路径后回车打开"/></div><div className="file-action-row"><button className="icon-btn" title="打开" disabled={busy} onClick={openPath}>{fileLoading ? <Loader2 className="tree-spinner" size={15}/> : <FolderOpen size={15}/>}</button><button className="icon-btn" title="保存" disabled={!selected || fileLoading} onClick={saveFile}><Save size={15}/></button><div className="file-menu-wrap" ref={fileMenuRef}><button className="icon-btn ghost" title="文件设置" disabled={fileLoading} onClick={()=>setFileMenuOpen(v=>!v)}><Settings size={15}/></button>{fileMenuOpen && <div className="file-menu"><button className="ghost danger-text" disabled={!selected} onClick={()=>{setConfirmDelete(true); setFileMenuOpen(false)}}><Trash2 size={15}/>删除文件</button></div>}</div></div></div>{message && <div className="notice file-notice">{message}</div>}<div className="monaco-wrap fullscreen-monaco">{fileLoading && <div className="editor-loading"><Loader2 className="tree-spinner" size={18}/>正在打开文件...</div>}<Editor theme="vs-dark" language={language(selected?.path)} value={content} onMount={editor=>{editorRef.current=editor}} onChange={v=>setContent(v || '')} options={{fontSize:14,minimap:{enabled:false},wordWrap:'on',automaticLayout:true,scrollBeyondLastLine:false}}/></div></section>
+      </div>
+    </div>
+    {confirmDelete && <div className="confirm-backdrop" style={{zIndex:(zIndex || 80) + 1}}><div className="confirm-dialog"><h3>确认删除文件</h3><p>{selected?.path}</p><div className="confirm-actions"><button className="secondary" onClick={()=>setConfirmDelete(false)}>取消</button><button className="danger" onClick={deleteFile}><Trash2 size={15}/>删除</button></div></div></div>}
+  </>
+}
+
+export function TerminalWindow({ host, minimized, zIndex, onClose, onMinimize }) { const ref=useRef(null); const [state,setState]=useState('connecting'); useEffect(()=>{ let term, fit, ws, disposed=false; const timer=setTimeout(()=>{ if(disposed) return; if(!ref.current){ setState('error'); return } term=new Terminal({cursorBlink:true, fontSize:14, theme:{background:'#000000', foreground:'#d1fae5'}}); fit=new FitAddon(); term.loadAddon(fit); term.open(ref.current); fit.fit(); ws=new WebSocket(wsUrl(`/ws/hosts/${host.id}/terminal`)); ws.onopen=()=>setState('connected'); ws.onclose=()=>setState('closed'); ws.onerror=()=>setState('error'); ws.onmessage=e=>term.write(e.data); term.onData(d=>ws.readyState===1&&ws.send(JSON.stringify({type:'input',data:d}))); const resize=()=>{ if(!fit || !term) return; fit.fit(); ws.readyState===1&&ws.send(JSON.stringify({type:'resize',cols:term.cols,rows:term.rows}))}; window.addEventListener('resize',resize); setTimeout(resize,100); term._hpResize=resize },0); return()=>{disposed=true; clearTimeout(timer); if(term?._hpResize) window.removeEventListener('resize',term._hpResize); if(ws) ws.close(); if(term) term.dispose()} },[host.id]); return <div className={`fullscreen-window ${minimized ? 'minimized' : ''}`} style={{zIndex}}><div className="fullscreen-titlebar"><div><strong>SSH 终端 - {host.name}</strong><div className="muted small">{host.username}@{host.address}:{host.port}</div></div><div className="actions"><span className={`badge ${state==='connected'?'success':state==='error'?'danger':'warning'}`}>{state}</span><button className="ghost icon-btn" title="最小化" onClick={onMinimize}><Minus size={16}/></button><button className="ghost icon-btn" title="关闭" onClick={onClose}><X size={16}/></button></div></div><div className="terminal-fullscreen-wrap" ref={ref}/></div> }
