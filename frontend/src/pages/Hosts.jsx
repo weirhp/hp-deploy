@@ -127,4 +127,65 @@ export function HostFilesModal({ host, minimized, zIndex, onClose, onMinimize })
   </>
 }
 
-export function TerminalWindow({ host, minimized, zIndex, onClose, onMinimize }) { const ref=useRef(null); const [state,setState]=useState('connecting'); useEffect(()=>{ let term, fit, ws, disposed=false; const timer=setTimeout(()=>{ if(disposed) return; if(!ref.current){ setState('error'); return } term=new Terminal({cursorBlink:true, fontSize:14, theme:{background:'#000000', foreground:'#d1fae5'}}); fit=new FitAddon(); term.loadAddon(fit); term.open(ref.current); fit.fit(); ws=new WebSocket(wsUrl(`/ws/hosts/${host.id}/terminal`)); ws.onopen=()=>setState('connected'); ws.onclose=()=>setState('closed'); ws.onerror=()=>setState('error'); ws.onmessage=e=>term.write(e.data); term.onData(d=>ws.readyState===1&&ws.send(JSON.stringify({type:'input',data:d}))); const resize=()=>{ if(!fit || !term) return; fit.fit(); ws.readyState===1&&ws.send(JSON.stringify({type:'resize',cols:term.cols,rows:term.rows}))}; window.addEventListener('resize',resize); setTimeout(resize,100); term._hpResize=resize },0); return()=>{disposed=true; clearTimeout(timer); if(term?._hpResize) window.removeEventListener('resize',term._hpResize); if(ws) ws.close(); if(term) term.dispose()} },[host.id]); return <div className={`fullscreen-window ${minimized ? 'minimized' : ''}`} style={{zIndex}}><div className="fullscreen-titlebar"><div><strong>SSH 终端 - {host.name}</strong><div className="muted small">{host.username}@{host.address}:{host.port}</div></div><div className="actions"><span className={`badge ${state==='connected'?'success':state==='error'?'danger':'warning'}`}>{state}</span><button className="ghost icon-btn" title="最小化" onClick={onMinimize}><Minus size={16}/></button><button className="ghost icon-btn" title="关闭" onClick={onClose}><X size={16}/></button></div></div><div className="terminal-fullscreen-wrap" ref={ref}/></div> }
+export function TerminalWindow({ host, minimized, zIndex, onClose, onMinimize }) {
+  const ref = useRef(null)
+  const termRef = useRef(null)
+  const wsRef = useRef(null)
+  const [state, setState] = useState('connecting')
+  useEffect(()=>{
+    let term, fit, ws, disposed=false
+    const timer=setTimeout(()=>{
+      if(disposed) return
+      if(!ref.current){ setState('error'); return }
+      term=new Terminal({cursorBlink:true, fontSize:isTouchNavigation()?13:14, theme:{background:'#000000', foreground:'#d1fae5'}})
+      fit=new FitAddon()
+      term.loadAddon(fit)
+      term.open(ref.current)
+      term.focus()
+      fit.fit()
+      termRef.current = term
+      ws=new WebSocket(wsUrl(`/ws/hosts/${host.id}/terminal`))
+      wsRef.current = ws
+      ws.onopen=()=>setState('connected')
+      ws.onclose=()=>setState('closed')
+      ws.onerror=()=>setState('error')
+      ws.onmessage=e=>term.write(e.data)
+      term.onData(d=>ws.readyState===1&&ws.send(JSON.stringify({type:'input',data:d})))
+      const resize=()=>{ if(!fit || !term) return; fit.fit(); ws.readyState===1&&ws.send(JSON.stringify({type:'resize',cols:term.cols,rows:term.rows})) }
+      window.addEventListener('resize',resize)
+      setTimeout(resize,100)
+      term._hpResize=resize
+    },0)
+    return()=>{
+      disposed=true
+      clearTimeout(timer)
+      if(term?._hpResize) window.removeEventListener('resize',term._hpResize)
+      if(ws) ws.close()
+      if(term) term.dispose()
+      termRef.current = null
+      wsRef.current = null
+    }
+  },[host.id])
+  function sendKey(data) {
+    const ws = wsRef.current
+    if (ws?.readyState === 1) ws.send(JSON.stringify({type:'input', data}))
+    termRef.current?.focus()
+  }
+  return <div className={`fullscreen-window ${minimized ? 'minimized' : ''}`} style={{zIndex}}>
+    <div className="fullscreen-titlebar"><div><strong>SSH 终端 - {host.name}</strong><div className="muted small">{host.username}@{host.address}:{host.port}</div></div><div className="actions"><span className={`badge ${state==='connected'?'success':state==='error'?'danger':'warning'}`}>{state}</span><button className="ghost icon-btn" title="最小化" onClick={onMinimize}><Minus size={16}/></button><button className="ghost icon-btn" title="关闭" onClick={onClose}><X size={16}/></button></div></div>
+    <div className="terminal-fullscreen-wrap" ref={ref}/>
+    <ShellVirtualKeyboard disabled={state !== 'connected'} onSend={sendKey}/>
+  </div>
+}
+
+function ShellVirtualKeyboard({ disabled, onSend }) {
+  const keys = [
+    ['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl+C', '\x03'], ['Ctrl+D', '\x04'],
+    ['Home', '\x1b[H'], ['End', '\x1b[F'], ['PgUp', '\x1b[5~'], ['PgDn', '\x1b[6~'],
+    ['←', '\x1b[D'], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['→', '\x1b[C'],
+    ['Backspace', '\x7f'], ['Enter', '\r'], ['/', '/'], ['~', '~'],
+  ]
+  return <div className="mobile-shell-keys" aria-label="Shell 虚拟功能键">
+    {keys.map(([label, value]) => <button key={label} className="secondary shell-key" disabled={disabled} onPointerDown={e=>e.preventDefault()} onClick={()=>onSend(value)}>{label}</button>)}
+  </div>
+}

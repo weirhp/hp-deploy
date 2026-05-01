@@ -43,12 +43,40 @@ function shortPublicKey(value = '') {
 
 function CopyButton({ text }) {
   const [done, setDone] = useState(false)
+  const [failed, setFailed] = useState(false)
   async function copy() {
-    await navigator.clipboard.writeText(text || '')
+    const ok = await copyText(text || '')
+    setFailed(!ok)
+    if (!ok) return
     setDone(true)
     setTimeout(() => setDone(false), 1200)
   }
-  return <button className="ghost icon-btn" title="复制公钥" onClick={copy}>{done ? <Check size={15}/> : <Copy size={15}/>}</button>
+  return <button className="ghost icon-btn" title={failed ? '复制失败，请手动选择公钥复制' : '复制公钥'} onClick={copy}>{done ? <Check size={15}/> : <Copy size={15}/>}</button>
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {}
+  try {
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'fixed'
+    textarea.style.top = '-9999px'
+    textarea.style.left = '-9999px'
+    document.body.appendChild(textarea)
+    textarea.focus()
+    textarea.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(textarea)
+    return ok
+  } catch {
+    return false
+  }
 }
 
 function SshKeyModal({ form, setForm, error, saving, onSave, onClose }) {
