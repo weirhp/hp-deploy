@@ -8,6 +8,7 @@ services:
     image: hp-deploy-backend:latest
     restart: unless-stopped
     environment:
+      TZ: "${TZ:-Asia/Shanghai}"
       HP_DEPLOY_ENV: "${HP_DEPLOY_ENV:-production}"
       HP_DEPLOY_DEBUG: "${HP_DEPLOY_DEBUG:-false}"
       HP_DEPLOY_DATABASE_URL: "${HP_DEPLOY_DATABASE_URL:-sqlite:////app/data/hp-deploy.sqlite3}"
@@ -35,6 +36,7 @@ services:
     depends_on:
       - backend
     environment:
+      TZ: "${TZ:-Asia/Shanghai}"
       BACKEND_URL: "http://backend:8000"
       API_BASE: "${FRONTEND_API_BASE:-/api}"
       WS_BASE: "${FRONTEND_WS_BASE:-auto}"

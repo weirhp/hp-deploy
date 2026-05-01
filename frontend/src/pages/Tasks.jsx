@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Boxes, ClipboardList, FileText, Folder, FolderOpen, History, Loader2, Minimize2, Play, Plus, RefreshCw, Search, Server, Settings, Trash2, X } from 'lucide-react'
+import { Boxes, ClipboardList, Copy, FileText, Folder, FolderOpen, History, Loader2, Minimize2, Play, Plus, RefreshCw, Search, Server, Settings, Trash2, X } from 'lucide-react'
 import { API_BASE, api, getToken, wsUrl } from '../api'
 import { useAsync } from '../hooks/useAsync'
 import { ConfirmDialog, Empty, Field, Modal, Page, Picker, SelectBox, Tabs, FullInlineLoader } from '../components/ui'
@@ -23,6 +23,7 @@ export function Tasks({ user, onOpenTaskLogs, onOpenTaskHistory }) {
   const [rows, setRows] = useState([]), [hosts, setHosts] = useState([]), [groups, setGroups] = useState([]), [notifications, setNotifications] = useState([])
   const [q, setQ] = useState(''), [editor, setEditor] = useState(null), [runner, setRunner] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  const [descTask, setDescTask] = useState(null)
   const [page, setPage] = useState(1), [total, setTotal] = useState(0), [groupId, setGroupId] = useState('')
   const pageSize = 10
   const { loading, error, run } = useAsync(async () => {
@@ -50,9 +51,10 @@ export function Tasks({ user, onOpenTaskLogs, onOpenTaskHistory }) {
     run()
   }
   return <Page title="任务中心" desc="查看、执行和维护部署任务。普通用户只能查看与执行授权任务。" actions={admin && <button onClick={() => setEditor({...emptyTask})}><Plus size={16}/>新增任务</button>}>
-    <div className="card"><div className="card-body"><div className="task-filters"><div className="searchbar"><Search size={18} className="muted"/><input placeholder="搜索任务名称或描述..." value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') search()}}/><button className="secondary" onClick={search}><Search size={16}/>搜索</button></div>{admin && <div className="group-filter"><SelectBox value={groupId} onChange={v=>{setGroupId(v); setPage(1)}} placeholder="全部分组" items={[{value:'', label:'全部分组'}, ...groups.map(g=>({value:g.id, label:g.name}))]}/></div>}<button className="secondary" onClick={run}><RefreshCw size={16}/>刷新</button></div>{error && <div className="error">{error}</div>}{loading ? <FullInlineLoader/> : rows.length ? <><TaskTable rows={rows} admin={admin} onRun={setRunner} onEdit={setEditor} onLogs={onOpenTaskLogs} onHistory={onOpenTaskHistory} onCopy={t=>setEditor(copyTaskDraft(t))} onDelete={setDeleting}/><div className="pagination"><span className="muted small">共 {total} 条，第 {page} / {pages} 页</span><div className="actions"><button className="secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>上一页</button><button className="secondary" disabled={page>=pages} onClick={()=>setPage(page+1)}>下一页</button></div></div></> : <Empty text="暂无任务，点击右上角新增任务。"/>}</div></div>
+    <div className="card"><div className="card-body"><div className="task-filters"><div className="searchbar"><Search size={18} className="muted"/><input placeholder="搜索任务名称或描述..." value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') search()}}/><button className="secondary" onClick={search}><Search size={16}/>搜索</button></div>{admin && <div className="group-filter"><SelectBox value={groupId} onChange={v=>{setGroupId(v); setPage(1)}} placeholder="全部分组" items={[{value:'', label:'全部分组'}, ...groups.map(g=>({value:g.id, label:g.name}))]}/></div>}<button className="secondary" onClick={run}><RefreshCw size={16}/>刷新</button></div>{error && <div className="error">{error}</div>}{loading ? <FullInlineLoader/> : rows.length ? <><TaskTable rows={rows} admin={admin} onShowDescription={setDescTask} onRun={setRunner} onEdit={setEditor} onLogs={onOpenTaskLogs} onHistory={onOpenTaskHistory} onCopy={t=>setEditor(copyTaskDraft(t))} onDelete={setDeleting}/><div className="pagination"><span className="muted small">共 {total} 条，第 {page} / {pages} 页</span><div className="actions"><button className="secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>上一页</button><button className="secondary" disabled={page>=pages} onClick={()=>setPage(page+1)}>下一页</button></div></div></> : <Empty text="暂无任务，点击右上角新增任务。"/>}</div></div>
     {editor && <TaskEditor task={editor} admin={admin} hosts={hosts} groups={groups} notifications={notifications} tasks={rows} onClose={() => { setEditor(null); run() }}/>} {runner && <RunModal task={runner} onClose={() => { setRunner(null); run() }}/>}
     {deleting && <ConfirmDialog title="删除任务" message={`确认删除任务「${deleting.name}」？`} detail="删除后将无法再执行该任务，相关配置和日志目录绑定也会被移除。" confirmText="删除任务" onCancel={()=>setDeleting(null)} onConfirm={()=>deleteTask(deleting)}/>}
+    {descTask && <TaskDescriptionModal task={descTask} onClose={()=>setDescTask(null)}/>}
   </Page>
 }
 
@@ -65,15 +67,78 @@ function copyTaskDraft(task) {
   return {...task, id: undefined, name: `${task.name} - Copy`, host_ids: task.hosts?.map(h=>h.id) || [], task_group_ids: task.task_groups?.map(g=>g.id) || [], notification_config_ids: task.notification_configs?.map(n=>n.id) || [], log_paths: (task.log_paths || []).map(({id, ...x}) => x), params: (task.params || []).map(({id, ...x}) => ({...x, options:x.options || [], options_text:(x.options || []).join('\n')}))}
 }
 
-function TaskTable({ rows, admin, onRun, onEdit, onLogs, onHistory, onCopy, onDelete }) {
-  return <div className="table-wrap"><table><thead><tr><th>任务</th><th>分组</th><th>目标主机</th><th>最后执行</th><th>参数</th><th>操作</th></tr></thead><tbody>{rows.map(t => <tr key={t.id}>
-    <td><strong>{t.name}</strong><div className="muted small">{t.description || '无描述'}</div></td>
-    <td>{t.task_groups?.map(g => <span className="pill" key={g.id}>{g.name}</span>)}</td>
-    <td>{t.hosts?.map(h => <span className="pill" key={h.id}>{h.name}</span>)}</td>
-    <td>{t.last_execution ? <><span className={`badge ${t.last_execution.status==='success'?'success':t.last_execution.status==='failed'?'danger':'warning'}`}>{t.last_execution.status}</span><div className="muted small">#{t.last_execution.id}</div></> : <span className="muted small">暂无</span>}</td>
-    <td><span className="badge">{t.params?.length || 0} 个</span></td>
-    <td><div className="actions">{t.active_execution ? <><button className="secondary" disabled><Loader2 size={15}/>{t.active_execution.status === 'queued' ? '排队中' : '执行中'}</button><button className="success" onClick={() => onHistory(t, t.active_execution.id)}><History size={15}/>控制台</button></> : <button className="success" onClick={() => onRun(t)}><Play size={15}/>执行</button>}<button className="secondary" onClick={() => onHistory(t)}><History size={15}/>执行历史</button><button className="ghost" onClick={() => onLogs(t)}>日志</button><button className="ghost" onClick={() => onEdit(t)}><Settings size={15}/>{admin ? '配置' : '查看'}</button>{admin && <button className="ghost" onClick={()=>onCopy(t)}>复制</button>}{admin && <button className="danger" onClick={()=>onDelete(t)}><Trash2 size={14}/>删除</button>}</div></td>
-  </tr>)}</tbody></table></div>
+function TaskTable({ rows, admin, onShowDescription, onRun, onEdit, onLogs, onHistory, onCopy, onDelete }) {
+  const [menuTask, setMenuTask] = useState(null)
+  const [menuPos, setMenuPos] = useState({left: 0, top: 0})
+  const menuRef = useRef(null)
+  useEffect(() => {
+    if (!menuTask) return
+    function closeMenu(e) {
+      if (!e?.target || !(e.target instanceof Node) || !menuRef.current?.contains(e.target)) setMenuTask(null)
+    }
+    document.addEventListener('pointerdown', closeMenu)
+    window.addEventListener('resize', closeMenu)
+    window.addEventListener('scroll', closeMenu, true)
+    return () => {
+      document.removeEventListener('pointerdown', closeMenu)
+      window.removeEventListener('resize', closeMenu)
+      window.removeEventListener('scroll', closeMenu, true)
+    }
+  }, [menuTask])
+  function openTaskMenu(e, task) {
+    e.stopPropagation()
+    if (menuTask?.id === task.id) { setMenuTask(null); return }
+    const rect = e.currentTarget.getBoundingClientRect()
+    const menuWidth = 132
+    const menuHeight = 126
+    const left = Math.max(10, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 10))
+    const below = rect.bottom + 6
+    const top = below + menuHeight > window.innerHeight ? Math.max(10, rect.top - menuHeight - 6) : below
+    setMenuPos({left, top})
+    setMenuTask(task)
+  }
+  return <>
+    <div className="table-wrap"><table><thead><tr><th>任务</th><th>分组</th><th>目标主机</th><th>最后执行时间</th><th className="execution-cell">最后执行</th><th>参数</th><th>操作</th></tr></thead><tbody>{rows.map(t => <tr key={t.id}>
+      <td><strong>{t.name}</strong><TaskDescriptionSummary task={t} onShow={onShowDescription}/></td>
+      <td>{t.task_groups?.map(g => <span className="pill" key={g.id}>{g.name}</span>)}</td>
+      <td>{t.hosts?.map(h => <span className="pill" key={h.id}>{h.name}</span>)}</td>
+      <td>{t.last_execution ? <span className="small">{formatExecutionTime(t.last_execution)}</span> : <span className="muted small">暂无</span>}</td>
+      <td className="execution-cell">{t.last_execution ? <><div className="muted small">#{t.last_execution.id}</div><span className={`badge ${t.last_execution.status==='success'?'success':t.last_execution.status==='failed'?'danger':'warning'}`}>{t.last_execution.status}</span></> : <span className="muted small">暂无</span>}</td>
+      <td><span className="badge">{t.params?.length || 0} 个</span></td>
+      <td><div className="actions">{t.active_execution ? <><button className="secondary" disabled><Loader2 size={15}/>{t.active_execution.status === 'queued' ? '排队中' : '执行中'}</button><button className="success" onClick={() => onHistory(t, t.active_execution.id)}><History size={15}/>控制台</button></> : <button className="success" onClick={() => onRun(t)}><Play size={15}/>执行</button>}<button className="secondary" onClick={() => onHistory(t)}><History size={15}/>执行历史</button><button className="ghost" onClick={() => onLogs(t)}>日志</button>{admin && <button className="icon-btn ghost" title="任务设置" onPointerDown={e=>e.stopPropagation()} onClick={e=>openTaskMenu(e, t)}><Settings size={15}/></button>}{!admin && <button className="ghost" onClick={() => onEdit(t)}><Settings size={15}/>查看</button>}</div></td>
+    </tr>)}</tbody></table></div>
+    {menuTask && <div ref={menuRef} className="floating-task-menu" style={{left: menuPos.left, top: menuPos.top}} onPointerDown={e=>e.stopPropagation()}>
+      <button className="ghost" onClick={()=>{setMenuTask(null); onEdit(menuTask)}}><Settings size={15}/>配置</button>
+      <button className="ghost" onClick={()=>{setMenuTask(null); onCopy(menuTask)}}><Copy size={15}/>复制</button>
+      <button className="ghost danger-text" onClick={()=>{setMenuTask(null); onDelete(menuTask)}}><Trash2 size={15}/>删除</button>
+    </div>}
+  </>
+}
+
+function TaskDescriptionSummary({ task, onShow }) {
+  const desc = task.description || ''
+  if (!desc.trim()) return <div className="muted small">无描述</div>
+  return <button className="task-desc-summary" title="查看完整描述" onClick={()=>onShow(task)}>{truncateText(desc, 20)}</button>
+}
+
+function TaskDescriptionModal({ task, onClose }) {
+  return <Modal title={`任务描述 - ${task.name}`} onClose={onClose} footer={<button onClick={onClose}>关闭</button>} small>
+    <div className="task-desc-full">{task.description || '无描述'}</div>
+  </Modal>
+}
+
+function truncateText(text, max) {
+  const chars = Array.from(text || '')
+  return chars.length > max ? `${chars.slice(0, max).join('')}...` : text
+}
+
+function formatExecutionTime(execution) {
+  const value = execution.finished_at || execution.started_at
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = n => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 function TaskEditor({ task, admin, hosts, groups, notifications, tasks, onClose }) {

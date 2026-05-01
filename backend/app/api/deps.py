@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from fastapi import Depends, Header, HTTPException, WebSocket, status
 from jose import JWTError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import decode_access_token, hash_api_key
+from app.core.time import local_now
 from app.db.models import ApiKey, User
 from app.db.session import get_db
 
@@ -44,7 +43,7 @@ def get_current_actor(
         api_key = db.scalar(select(ApiKey).where(ApiKey.key_hash == hash_api_key(x_api_key), ApiKey.is_active == True))
         if not api_key:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
-        api_key.last_used_at = datetime.utcnow()
+        api_key.last_used_at = local_now()
         db.flush()
         return api_key
     return get_current_user(authorization=authorization, db=db)

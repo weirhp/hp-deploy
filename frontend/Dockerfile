@@ -14,8 +14,13 @@ RUN npm run build
 
 FROM ${NGINX_BASE_IMAGE}
 
+ENV TZ=Asia/Shanghai
+
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
 COPY docker-config.sh /docker-entrypoint.d/10-hp-deploy-config.sh
-RUN chmod +x /docker-entrypoint.d/10-hp-deploy-config.sh
+RUN apk add --no-cache tzdata && \
+    cp /usr/share/zoneinfo/${TZ} /etc/localtime && \
+    echo ${TZ} > /etc/timezone && \
+    chmod +x /docker-entrypoint.d/10-hp-deploy-config.sh
 
 EXPOSE 80

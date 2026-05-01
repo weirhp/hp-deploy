@@ -357,6 +357,33 @@ tr.active-row td { background: var(--primary-soft); }
   text-overflow: ellipsis;
   vertical-align: middle;
 }
+.task-desc-summary {
+  display: block;
+  min-height: 0;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.task-desc-summary:hover { background: transparent; color: var(--primary-2); text-decoration: underline; }
+.task-desc-full {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  color: var(--text);
+}
+.execution-cell {
+  text-align: center;
+  vertical-align: middle;
+}
+.execution-cell .badge { margin-top: 4px; }
 
 .modal-backdrop {
   position: fixed;
@@ -566,6 +593,17 @@ tr.active-row td { background: var(--primary-soft); }
   box-shadow: var(--shadow);
 }
 .file-menu button { width: 100%; justify-content: flex-start; }
+.floating-task-menu {
+  position: fixed;
+  z-index: 2147483646;
+  min-width: 132px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.floating-task-menu button { width: 100%; justify-content: flex-start; }
 .danger-text { color: var(--danger) !important; }
 .danger-text:hover { background: var(--danger-soft) !important; border-color: #fecaca !important; color: #b91c1c !important; }
 .path-row { display: flex; gap: 8px; align-items: center; width: 100%; }
@@ -872,6 +910,7 @@ tr.active-row td { background: var(--primary-soft); }
   }
   .table-wrap td:empty { display: none; }
   .table-wrap td .actions { justify-content: flex-start; }
+  .execution-cell { text-align: left; }
   .log-path-table input { min-width: 0; }
   .public-key-cell { min-width: 0; }
   .public-key-short { max-width: 100%; }

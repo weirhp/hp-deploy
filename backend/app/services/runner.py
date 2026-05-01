@@ -5,7 +5,6 @@ import json
 import shlex
 import shutil
 import threading
-from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.time import local_now
 from app.db.models import Execution, ExecutionHost, ExecutionLogChunk, Host, SystemSetting, Task, User
 from app.db.session import SessionLocal
 from app.services.notifications import notify_execution_finished, notify_execution_started
@@ -68,7 +68,7 @@ def _export_lines(params: dict) -> str:
 
 
 def _resolve_dynamic_params(params: dict, *, user: User | None, task: Task, execution_id: int) -> dict:
-    now = datetime.utcnow()
+    now = local_now()
     values = {
         "{{now}}": now.strftime("%Y-%m-%d %H:%M:%S"),
         "{{date}}": now.strftime("%Y-%m-%d"),
@@ -135,7 +135,7 @@ def launch_execution(execution_id: int) -> None:
         if not execution or execution.status != "pending" or execution.started_at is not None:
             return
         execution.status = "running"
-        execution.started_at = datetime.utcnow()
+        execution.started_at = local_now()
         db.commit()
     finally:
         db.close()
@@ -150,7 +150,7 @@ def _run_execution_thread(execution_id: int) -> None:
             if not execution:
                 return
             execution.status = "running"
-            execution.started_at = execution.started_at or datetime.utcnow()
+            execution.started_at = execution.started_at or local_now()
             db.commit()
             notify_execution_started(execution)
             task = execution.task
@@ -176,7 +176,7 @@ def _run_execution_thread(execution_id: int) -> None:
             else:
                 execution.status = "failed"
                 execution.exit_code = 1
-            execution.finished_at = datetime.utcnow()
+            execution.finished_at = local_now()
             db.commit()
             notify_execution_finished(execution)
             asyncio.run(manager.broadcast_execution(execution_id, {"type": "status", "status": execution.status}))
@@ -192,7 +192,7 @@ def _mark_execution_failed(db: Session, execution_id: int, exc: Exception) -> No
     execution = db.get(Execution, execution_id)
     if not execution:
         return
-    now = datetime.utcnow()
+    now = local_now()
     summary = f"[hp-deploy] {type(exc).__name__}: {exc}"
     execution.status = "failed"
     execution.exit_code = 1
@@ -257,7 +257,7 @@ def _run_host_thread(execution_id: int, execution_host_id: int) -> None:
         except Exception as exc:
             eh = db.get(ExecutionHost, execution_host_id)
             if eh:
-                now = datetime.utcnow()
+                now = local_now()
                 eh.status = "failed"
                 eh.exit_code = 1
                 eh.started_at = eh.started_at or now
@@ -274,7 +274,7 @@ def _run_host_thread(execution_id: int, execution_host_id: int) -> None:
 def _run_host(db: Session, execution: Execution, eh: ExecutionHost, task: Task, params: dict) -> None:
     host: Host = eh.host
     eh.status = "running"
-    eh.started_at = datetime.utcnow()
+    eh.started_at = local_now()
     log_dir = Path(settings.exec_log_dir) / str(task.id) / str(execution.id)
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / f"{host.id}.log"
@@ -318,7 +318,7 @@ def _run_host(db: Session, execution: Execution, eh: ExecutionHost, task: Task, 
         eh.exit_code = 1
     finally:
         _running_channels.pop(eh.id, None)
-        eh.finished_at = datetime.utcnow()
+        eh.finished_at = local_now()
         db.commit()
 
 
@@ -340,6 +340,6 @@ def cancel_execution(db: Session, execution: Execution) -> None:
                 pass
         if eh.status in {"pending", "running"}:
             eh.status = "canceled"
-            eh.finished_at = datetime.utcnow()
+            eh.finished_at = local_now()
     execution.status = "canceled"
-    execution.finished_at = datetime.utcnow()
+    execution.finished_at = local_now()

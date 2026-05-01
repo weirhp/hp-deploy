@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
+from app.core.time import local_now
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas import ChangePasswordIn, LoginIn, TokenOut, UserOut
@@ -24,7 +25,7 @@ def _password_strong(password: str) -> bool:
 @router.post("/login", response_model=TokenOut)
 def login(payload: LoginIn, db: Session = Depends(get_db)) -> TokenOut:
     user = db.scalar(select(User).where(User.username == payload.username))
-    now = datetime.utcnow()
+    now = local_now()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
     if user.locked_until and user.locked_until > now:
