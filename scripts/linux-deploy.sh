@@ -7,6 +7,7 @@ cd "$ROOT_DIR"
 ENV_NAME="${HP_DEPLOY_ENV_NAME:-${2:-production}}"
 ENV_FILE=".env.${ENV_NAME}"
 EXAMPLE_FILE=".env.production.example"
+COMPOSE_PROJECT="${HP_DEPLOY_COMPOSE_PROJECT:-hpdeploy}"
 
 usage() {
   cat <<EOF
@@ -92,7 +93,7 @@ compose() {
   cmd="$(compose_cmd)"
   # shellcheck disable=SC2086
   DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}" COMPOSE_DOCKER_CLI_BUILD="${COMPOSE_DOCKER_CLI_BUILD:-1}" \
-    $cmd --env-file "$ENV_FILE" "$@"
+    $cmd --env-file "$ENV_FILE" -p "$COMPOSE_PROJECT" "$@"
 }
 
 backup_data() {

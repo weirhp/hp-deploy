@@ -127,6 +127,8 @@ sh scripts/docker-start.sh production
 sh scripts/docker-stop.sh production
 ```
 
+启动、停止、日志、迁移等 Compose 命令默认都会带项目名参数 `-p hpdeploy`，避免不同部署目录生成不同的容器名前缀。如需覆盖项目名，可设置环境变量 `HP_DEPLOY_COMPOSE_PROJECT`。
+
 Compose 默认暴露：
 
 - 前端：`http://localhost:8080`
