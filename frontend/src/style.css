@@ -408,10 +408,8 @@ tr.active-row td { background: var(--primary-soft); }
 .mobile-shell-keys {
   display: none;
   position: fixed;
-  left: 12px;
-  right: 12px;
-  bottom: calc(66px + env(safe-area-inset-bottom));
   z-index: 95;
+  width: min(360px, calc(100vw - 20px));
   pointer-events: none;
   justify-content: flex-end;
 }
@@ -438,17 +436,24 @@ tr.active-row td { background: var(--primary-soft); }
 }
 .shell-key-head {
   flex: 0 0 100%;
-  display: flex;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
   padding: 0 2px 4px;
   color: var(--text);
 }
+.shell-key-head strong { min-width: 0; }
 .shell-key-head button {
   height: 30px;
   min-height: 30px;
   padding: 4px 10px;
+}
+.shell-key-head .shell-key-drag {
+  width: 30px;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
 }
 .shell-key {
   flex: 0 0 auto;
@@ -914,7 +919,6 @@ tr.active-row td { background: var(--primary-soft); }
   .console { padding: 10px; font-size: 12px; line-height: 1.5; }
   .fullscreen-console, .monaco-wrap, .image-preview-wrap { min-height: 360px; }
   .terminal-fullscreen-wrap { min-height: 400px; margin: 10px; }
-  .mobile-shell-keys { left: 10px; right: 10px; bottom: calc(66px + env(safe-area-inset-bottom)); }
   .shell-key { min-width: 44px; }
   .mini-taskbar { padding: 6px 8px; }
   .taskbar-item { max-width: 220px; }

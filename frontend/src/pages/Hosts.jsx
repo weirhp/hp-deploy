@@ -1,6 +1,6 @@
 ﻿import React, { useEffect, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
-import { Activity, FileCode2, FileImage, FileText, Folder, FolderOpen, Loader2, Minus, Plus, RefreshCw, Save, Search, Settings, TerminalSquare, Trash2, Upload, X } from 'lucide-react'
+import { Activity, FileCode2, FileImage, FileText, Folder, FolderOpen, GripVertical, Loader2, Minus, Plus, RefreshCw, Save, Search, Settings, TerminalSquare, Trash2, Upload, X } from 'lucide-react'
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { API_BASE, api, getToken, wsUrl } from '../api'
@@ -180,17 +180,60 @@ export function TerminalWindow({ host, minimized, zIndex, onClose, onMinimize })
 
 function ShellVirtualKeyboard({ disabled, onSend }) {
   const [open, setOpen] = useState(false)
+  const dragRef = useRef(null)
+  const [pos, setPos] = useState(() => readShellKeyboardPos())
   const keys = [
     ['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl+C', '\x03'], ['Ctrl+D', '\x04'],
     ['Home', '\x1b[H'], ['End', '\x1b[F'], ['PgUp', '\x1b[5~'], ['PgDn', '\x1b[6~'],
     ['←', '\x1b[D'], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['→', '\x1b[C'],
     ['Backspace', '\x7f'], ['Enter', '\r'], ['/', '/'], ['~', '~'],
   ]
-  return <div className={`mobile-shell-keys ${open ? 'open' : ''}`} aria-label="Shell 虚拟功能键">
+  useEffect(() => {
+    setPos(p => clampShellKeyboardPos(p))
+  }, [open])
+  function startDrag(e) {
+    e.preventDefault()
+    const start = {x:e.clientX, y:e.clientY, pos}
+    dragRef.current = start
+    function move(ev) {
+      const next = clampShellKeyboardPos({x:start.pos.x + ev.clientX - start.x, y:start.pos.y + ev.clientY - start.y})
+      setPos(next)
+    }
+    function up(ev) {
+      move(ev)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      dragRef.current = null
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  useEffect(() => {
+    localStorage.setItem('hp_shell_keyboard_pos', JSON.stringify(pos))
+  }, [pos])
+  return <div className={`mobile-shell-keys ${open ? 'open' : ''}`} style={{left:pos.x, top:pos.y}} aria-label="Shell 虚拟功能键">
     {!open && <button className="shell-key-toggle" type="button" onClick={()=>setOpen(true)}>功能键</button>}
     {open && <div className="shell-key-panel">
-      <div className="shell-key-head"><strong>Shell 功能键</strong><button className="ghost" type="button" onClick={()=>setOpen(false)}>收起</button></div>
+      <div className="shell-key-head"><button className="ghost icon-btn shell-key-drag" type="button" title="拖动位置" onPointerDown={startDrag}><GripVertical size={15}/></button><strong>Shell 功能键</strong><button className="ghost" type="button" onClick={()=>setOpen(false)}>收起</button></div>
       {keys.map(([label, value]) => <button key={label} className="secondary shell-key" disabled={disabled} onPointerDown={e=>e.preventDefault()} onClick={()=>onSend(value)}>{label}</button>)}
     </div>}
   </div>
+}
+
+function readShellKeyboardPos() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('hp_shell_keyboard_pos') || 'null')
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return clampShellKeyboardPos(saved)
+  } catch {}
+  return clampShellKeyboardPos({x: window.innerWidth - 112, y: window.innerHeight - 130})
+}
+
+function clampShellKeyboardPos(pos) {
+  const panelWidth = Math.min(360, Math.max(240, window.innerWidth - 20))
+  const width = panelWidth
+  const height = 172
+  return {
+    x: Math.max(10, Math.min(pos.x, window.innerWidth - width - 10)),
+    y: Math.max(10, Math.min(pos.y, window.innerHeight - height - 10)),
+  }
 }
