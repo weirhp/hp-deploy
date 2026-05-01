@@ -333,6 +333,7 @@ class ExecutionOut(BaseModel):
 class AuditLogOut(BaseModel):
     id: int
     user_id: int | None
+    user_username: str | None = None
     action: str
     target: str | None
     detail: str | None

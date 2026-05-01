@@ -283,3 +283,7 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     user: Mapped[User | None] = relationship(lazy="selectin")
+
+    @property
+    def user_username(self) -> str | None:
+        return self.user.username if self.user else None
