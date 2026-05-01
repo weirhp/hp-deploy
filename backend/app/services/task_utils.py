@@ -43,14 +43,16 @@ def set_task_children(db: Session, task: Task, payload: TaskCreate | TaskUpdate)
         if any(not x.host_id for x in log_paths):
             raise HTTPException(status_code=400, detail="Log path host is required")
         load_hosts(db, [x.host_id for x in log_paths if x.host_id])
-        target_host_ids = {host.id for host in task.hosts}
-        if any(x.host_id not in target_host_ids for x in log_paths):
-            raise HTTPException(status_code=400, detail="Log path host must be one of task target hosts")
         if task.id is not None:
             task.log_paths.clear()
             db.flush()
         task.log_paths = [TaskLogPath(host_id=x.host_id, path=x.path, alias=x.alias) for x in log_paths]
     if getattr(payload, "params", None) is not None:
+        source_task_ids = [x.source_task_id for x in (payload.params or []) if x.type == "execution_id" and x.source_task_id]
+        if source_task_ids:
+            existing = set(db.scalars(select(Task.id).where(Task.id.in_(source_task_ids))).all())
+            if existing != set(source_task_ids):
+                raise HTTPException(status_code=400, detail="Some source tasks do not exist")
         if task.id is not None:
             task.params.clear()
             db.flush()
@@ -62,6 +64,7 @@ def param_from_schema(param: TaskParamIn) -> TaskParam:
         key=param.key,
         label=param.label,
         type=param.type,
+        source_task_id=param.source_task_id,
         required=param.required,
         default_value=param.default_value,
         options_json=json.dumps(param.options, ensure_ascii=False),
@@ -76,6 +79,7 @@ def task_param_to_out(param: TaskParam) -> dict:
         "key": param.key,
         "label": param.label,
         "type": param.type,
+        "source_task_id": param.source_task_id,
         "required": param.required,
         "default_value": param.default_value,
         "options": json.loads(param.options_json or "[]"),

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.security import hash_password
-from app.db.models import Execution, ExecutionHost, SystemSetting, User
+from app.db.models import Execution, ExecutionHost, SystemSetting, Task, User
 from app.db.session import Base, engine
 from app.services.audit import audit
 
@@ -47,7 +47,8 @@ def bootstrap_admin(db: Session) -> None:
 def bootstrap_system_settings(db: Session) -> None:
     if not db.get(SystemSetting, "max_concurrent_executions"):
         db.add(SystemSetting(key="max_concurrent_executions", value="2"))
-        db.commit()
+    db.execute(text("UPDATE tasks SET history_keep_count = 200 WHERE history_keep_count IS NULL"))
+    db.commit()
 
 
 def recover_stale_executions(db: Session) -> None:

@@ -4,7 +4,7 @@ import { api, setToken } from '../api'
 import { useAsync } from '../hooks/useAsync'
 
 export function Login({ onLogin }) {
-  const [form, setForm] = useState({ username: 'xadmin', password: 'admin123' })
+  const [form, setForm] = useState({ username: '', password: '' })
   const { loading, error, run } = useAsync(async () => {
     const r = await api('/auth/login', { method: 'POST', body: JSON.stringify(form) })
     setToken(r.access_token); onLogin(r.user)

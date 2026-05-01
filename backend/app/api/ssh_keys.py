@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -44,9 +44,12 @@ def create_ssh_key(payload: SshKeyCreate, admin: User = Depends(require_admin), 
 
 
 @router.post("/generate")
-def generate_ssh_key(_: User = Depends(require_admin)) -> dict[str, str]:
-    private_key, public_key, fingerprint = generate_key_pair()
-    return {"private_key": private_key, "public_key": public_key, "fingerprint": fingerprint}
+def generate_ssh_key(
+    key_type: str = Query(default="ed25519", pattern="^(rsa|ed25519)$"),
+    _: User = Depends(require_admin),
+) -> dict[str, str]:
+    private_key, public_key, fingerprint = generate_key_pair(key_type=key_type)
+    return {"type": key_type, "private_key": private_key, "public_key": public_key, "fingerprint": fingerprint}
 
 
 @router.put("/{key_id}", response_model=SshKeyOut)

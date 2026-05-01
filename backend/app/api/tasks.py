@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_admin
-from app.db.models import Execution, Task, TaskGroupRel, User, UserTaskGroup
+from app.api.deps import get_current_actor, get_current_user, require_admin
+from app.db.models import ApiKey, ApiKeyTaskRel, Execution, Task, TaskGroupRel, User, UserTaskGroup
 from app.db.session import get_db
 from app.schemas import RunTaskIn, TaskCreate, TaskOut, TaskParamIn, TaskParamOut, TaskUpdate
 from app.services.audit import audit
@@ -16,17 +16,19 @@ from app.services.task_utils import load_groups, load_hosts, param_from_schema, 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 
-def visible_tasks_stmt(user: User):
+def visible_tasks_stmt(actor: User | ApiKey):
     stmt = select(Task).distinct().order_by(Task.id.desc())
-    if user.role == "admin":
+    if isinstance(actor, ApiKey):
+        return stmt.join(ApiKeyTaskRel, ApiKeyTaskRel.task_id == Task.id).where(ApiKeyTaskRel.api_key_id == actor.id)
+    if actor.role == "admin":
         return stmt
     return stmt.join(TaskGroupRel, TaskGroupRel.task_id == Task.id).join(
         UserTaskGroup, UserTaskGroup.task_group_id == TaskGroupRel.task_group_id
-    ).where(UserTaskGroup.user_id == user.id)
+    ).where(UserTaskGroup.user_id == actor.id)
 
 
-def ensure_task_visible(db: Session, user: User, task_id: int) -> Task:
-    task = db.scalar(visible_tasks_stmt(user).where(Task.id == task_id))
+def ensure_task_visible(db: Session, actor: User | ApiKey, task_id: int) -> Task:
+    task = db.scalar(visible_tasks_stmt(actor).where(Task.id == task_id))
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
     return task
@@ -38,10 +40,10 @@ def list_tasks(
     group_id: int | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_actor: User | ApiKey = Depends(get_current_actor),
     db: Session = Depends(get_db),
 ) -> dict:
-    stmt = visible_tasks_stmt(current_user)
+    stmt = visible_tasks_stmt(current_actor)
     if q:
         stmt = stmt.where((Task.name.like(f"%{q}%")) | (Task.description.like(f"%{q}%")))
     if group_id:
@@ -53,18 +55,34 @@ def list_tasks(
     active_by_task = {}
     for row in active:
         active_by_task.setdefault(row.task_id, row)
+    latest_by_task = {}
+    if rows:
+        latest_rows = db.scalars(
+            select(Execution)
+            .where(Execution.task_id.in_([task.id for task in rows]))
+            .order_by(Execution.task_id.asc(), Execution.id.desc())
+        ).all()
+        for row in latest_rows:
+            latest_by_task.setdefault(row.task_id, row)
     items = []
     for task in rows:
         running = active_by_task.get(task.id)
+        latest = latest_by_task.get(task.id)
         item = TaskOut.model_validate(task).model_dump(mode="json")
         item["active_execution"] = {"id": running.id, "status": running.status} if running else None
+        item["last_execution"] = {"id": latest.id, "status": latest.status, "started_at": latest.started_at, "finished_at": latest.finished_at} if latest else None
         items.append(item)
+    if isinstance(current_actor, ApiKey):
+        db.commit()
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/{task_id}", response_model=TaskOut)
-def get_task(task_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Task:
-    return ensure_task_visible(db, current_user, task_id)
+def get_task(task_id: int, current_actor: User | ApiKey = Depends(get_current_actor), db: Session = Depends(get_db)) -> Task:
+    task = ensure_task_visible(db, current_actor, task_id)
+    if isinstance(current_actor, ApiKey):
+        db.commit()
+    return task
 
 
 @router.post("", response_model=TaskOut)
@@ -80,6 +98,7 @@ def create_task(payload: TaskCreate, admin: User = Depends(require_admin), db: S
         work_dir=payload.work_dir,
         timeout_sec=payload.timeout_sec,
         run_mode=payload.run_mode,
+        history_keep_count=payload.history_keep_count,
         created_by=admin.id,
     )
     set_task_children(db, task, payload)
@@ -95,7 +114,10 @@ def update_task(task_id: int, payload: TaskUpdate, admin: User = Depends(require
     task = db.get(Task, task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
-    for field in ["name", "description", "script", "work_dir", "timeout_sec", "run_mode"]:
+    if payload.name is not None and payload.name != task.name:
+        if db.scalar(select(Task).where(Task.name == payload.name, Task.id != task_id)):
+            raise HTTPException(status_code=409, detail="Task name already exists")
+    for field in ["name", "description", "script", "work_dir", "timeout_sec", "run_mode", "history_keep_count"]:
         value = getattr(payload, field)
         if value is not None:
             setattr(task, field, value)
@@ -135,6 +157,7 @@ def copy_task(task_id: int, admin: User = Depends(require_admin), db: Session = 
         work_dir=task.work_dir,
         timeout_sec=task.timeout_sec,
         run_mode=task.run_mode,
+        history_keep_count=task.history_keep_count,
         created_by=admin.id,
     )
     new_task.hosts = list(task.hosts)
@@ -143,7 +166,7 @@ def copy_task(task_id: int, admin: User = Depends(require_admin), db: Session = 
     for lp in task.log_paths:
         new_task.log_paths.append(type(lp)(host_id=lp.host_id, path=lp.path, alias=lp.alias))
     for p in task.params:
-        new_task.params.append(type(p)(key=p.key, label=p.label, type=p.type, required=p.required, default_value=p.default_value, options_json=p.options_json, multiple=p.multiple, sort_order=p.sort_order))
+        new_task.params.append(type(p)(key=p.key, label=p.label, type=p.type, source_task_id=p.source_task_id, required=p.required, default_value=p.default_value, options_json=p.options_json, multiple=p.multiple, sort_order=p.sort_order))
     db.add(new_task)
     audit(db, admin, "copy_task", "tasks", {"source_task_id": task_id, "new_name": name})
     db.commit()
@@ -152,8 +175,10 @@ def copy_task(task_id: int, admin: User = Depends(require_admin), db: Session = 
 
 
 @router.get("/{task_id}/params", response_model=list[TaskParamOut])
-def list_params(task_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
-    task = ensure_task_visible(db, current_user, task_id)
+def list_params(task_id: int, current_actor: User | ApiKey = Depends(get_current_actor), db: Session = Depends(get_db)) -> list[dict]:
+    task = ensure_task_visible(db, current_actor, task_id)
+    if isinstance(current_actor, ApiKey):
+        db.commit()
     return [task_param_to_out(p) for p in task.params]
 
 
@@ -170,12 +195,13 @@ def save_params(task_id: int, payload: list[TaskParamIn], admin: User = Depends(
 
 
 @router.post("/{task_id}/run")
-def run_task(task_id: int, payload: RunTaskIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+def run_task(task_id: int, payload: RunTaskIn, current_actor: User | ApiKey = Depends(get_current_actor), db: Session = Depends(get_db)) -> dict:
     from app.services.runner import launch_execution, start_execution
 
-    task = ensure_task_visible(db, current_user, task_id)
-    execution = start_execution(db, task, current_user, payload.params)
-    audit(db, current_user, "run_task", "tasks", {"task_id": task_id, "execution_id": execution.id})
+    task = ensure_task_visible(db, current_actor, task_id)
+    user = current_actor if isinstance(current_actor, User) else None
+    execution = start_execution(db, task, user, payload.params)
+    audit(db, user, "run_task", "tasks", {"task_id": task_id, "execution_id": execution.id, "api_key_id": getattr(current_actor, "id", None) if isinstance(current_actor, ApiKey) else None})
     db.commit()
     if execution.status == "pending" and execution.started_at is None:
         launch_execution(execution.id)
@@ -183,8 +209,8 @@ def run_task(task_id: int, payload: RunTaskIn, current_user: User = Depends(get_
 
 
 @router.get("/{task_id}/executions")
-def list_task_executions(task_id: int, page: int = Query(default=1, ge=1), page_size: int = Query(default=20, ge=1, le=100), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
-    ensure_task_visible(db, current_user, task_id)
+def list_task_executions(task_id: int, page: int = Query(default=1, ge=1), page_size: int = Query(default=20, ge=1, le=100), current_actor: User | ApiKey = Depends(get_current_actor), db: Session = Depends(get_db)) -> dict:
+    ensure_task_visible(db, current_actor, task_id)
     total = db.scalar(select(func.count()).select_from(Execution).where(Execution.task_id == task_id)) or 0
     rows = db.scalars(select(Execution).where(Execution.task_id == task_id).order_by(Execution.id.desc()).offset((page - 1) * page_size).limit(page_size)).all()
     items = [
@@ -197,4 +223,6 @@ def list_task_executions(task_id: int, page: int = Query(default=1, ge=1), page_
         }
         for row in rows
     ]
+    if isinstance(current_actor, ApiKey):
+        db.commit()
     return {"items": items, "total": total, "page": page, "page_size": page_size}

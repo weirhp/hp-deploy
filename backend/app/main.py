@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
-from app.api import audit_logs, auth, executions, hosts, logs, notification_configs, ssh_keys, system, task_groups, tasks, users, websockets
+from app.api import api_keys, audit_logs, auth, executions, hosts, logs, notification_configs, ssh_keys, system, task_groups, tasks, users, websockets
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.services.bootstrap import bootstrap_admin, bootstrap_system_settings, recover_stale_executions
@@ -46,6 +46,7 @@ app.include_router(task_groups.router, prefix="/api")
 app.include_router(hosts.router, prefix="/api")
 app.include_router(ssh_keys.router, prefix="/api")
 app.include_router(notification_configs.router, prefix="/api")
+app.include_router(api_keys.router, prefix="/api")
 app.include_router(tasks.router, prefix="/api")
 app.include_router(executions.router, prefix="/api")
 app.include_router(logs.router, prefix="/api")

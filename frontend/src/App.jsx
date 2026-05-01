@@ -4,6 +4,7 @@ import { api, clearToken, getToken } from './api'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Field, FullLoader, Modal } from './components/ui'
 import { Audit } from './pages/Audit'
+import { ApiKeys } from './pages/ApiKeys'
 import { Groups } from './pages/Groups'
 import { HostFilesModal, Hosts, TerminalWindow } from './pages/Hosts'
 import { Login } from './pages/Login'
@@ -14,9 +15,49 @@ import { SystemSettings } from './pages/SystemSettings'
 import { TaskHistoryWindow, TaskLogsWindow, Tasks } from './pages/Tasks'
 import { Users } from './pages/Users'
 
+const ROUTES = {
+  overview: '/overview',
+  tasks: '/tasks',
+  hosts: '/hosts',
+  'ssh-keys': '/ssh-keys',
+  notifications: '/notifications',
+  'api-keys': '/api-keys',
+  users: '/users',
+  groups: '/groups',
+  audit: '/audit',
+  settings: '/settings',
+}
+
+const PAGE_BY_ROUTE = Object.fromEntries(Object.entries(ROUTES).map(([page, path]) => [path, page]))
+
+function normalizePath(pathname) {
+  if (!pathname || pathname === '/' || pathname === '/index.html') return '/'
+  return pathname.replace(/\/+$/, '') || '/'
+}
+
+function pageFromLocation() {
+  const path = normalizePath(window.location.pathname)
+  return path === '/' ? 'overview' : PAGE_BY_ROUTE[path] || null
+}
+
+function pathForPage(page) {
+  return ROUTES[page] || ROUTES.overview
+}
+
+function labelResponsiveTables(root = document) {
+  root.querySelectorAll('.table-wrap table').forEach(table => {
+    const labels = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent?.trim() || '')
+    table.querySelectorAll('tbody tr').forEach(row => {
+      Array.from(row.children).forEach((cell, index) => {
+        if (labels[index]) cell.setAttribute('data-label', labels[index])
+      })
+    })
+  })
+}
+
 export function App() {
   const [user, setUser] = useState(null)
-  const [page, setPage] = useState('overview')
+  const [page, setPage] = useState(() => pageFromLocation() || 'overview')
   const [booting, setBooting] = useState(true)
   const [fileWindows, setFileWindows] = useState([])
   const [terminalWindows, setTerminalWindows] = useState([])
@@ -31,6 +72,19 @@ export function App() {
     api('/auth/me').then(setUser).catch(() => clearToken()).finally(() => setBooting(false))
   }, [])
   useEffect(() => {
+    function syncRoute() {
+      setPage(pageFromLocation() || 'overview')
+    }
+    window.addEventListener('popstate', syncRoute)
+    return () => window.removeEventListener('popstate', syncRoute)
+  }, [])
+  useEffect(() => {
+    labelResponsiveTables()
+    const observer = new MutationObserver(() => labelResponsiveTables())
+    observer.observe(document.body, {childList:true, subtree:true})
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
     if (!settingsOpen) return
     function closeMenu(e) {
       if (!settingsRef.current?.contains(e.target)) setSettingsOpen(false)
@@ -38,9 +92,39 @@ export function App() {
     document.addEventListener('pointerdown', closeMenu)
     return () => document.removeEventListener('pointerdown', closeMenu)
   }, [settingsOpen])
+  const admin = user?.role === 'admin'
+  const nav = [
+    ['overview', '系统概览', Gauge, true],
+    ['tasks', '任务中心', ClipboardList, true],
+    ['hosts', '主机终端', Server, admin],
+    ['ssh-keys', '密钥管理', KeyRound, admin],
+    ['notifications', '通知管理', BellRing, admin],
+    ['api-keys', '安全Key', ShieldCheck, admin],
+    ['users', '用户管理', UsersRound, admin],
+    ['groups', '任务分组', Boxes, admin],
+    ['audit', '审计日志', ShieldCheck, admin],
+    ['settings', '系统设置', SlidersHorizontal, admin],
+  ].filter(x => x[3])
+  function writeRoute(nextPage, replace = false) {
+    const nextPath = pathForPage(nextPage)
+    if (normalizePath(window.location.pathname) === nextPath) return
+    window.history[replace ? 'replaceState' : 'pushState']({page: nextPage}, '', nextPath)
+  }
+  function navigate(nextPage, replace = false) {
+    writeRoute(nextPage, replace)
+    setPage(nextPage)
+  }
+  useEffect(() => {
+    if (!user || !nav.length) return
+    const allowed = nav.some(([id]) => id === page)
+    if (!allowed) {
+      navigate(nav[0][0], true)
+      return
+    }
+    writeRoute(page, true)
+  }, [user, page])
   if (booting) return <FullLoader text="正在进入 HP-Deploy..." />
   if (!user) return <Login onLogin={setUser} />
-  const admin = user.role === 'admin'
   function nextZ(){ zIndexRef.current += 1; return zIndexRef.current }
   function openFiles(host){ const zIndex = nextZ(); setFileWindows(windows => windows.some(w => w.host.id === host.id) ? windows.map(w => w.host.id === host.id ? {...w,minimized:false,zIndex} : {...w,minimized:true}) : [...windows.map(w => ({...w,minimized:true})), {host,minimized:false,zIndex}]) }
   function minimizeFiles(hostId){ setFileWindows(windows => windows.map(w => w.host.id === hostId ? {...w,minimized:true} : w)) }
@@ -60,23 +144,17 @@ export function App() {
   function closeTaskHistory(taskId){ setTaskHistoryWindows(windows => windows.filter(w => w.task.id !== taskId)) }
   function logout(){ clearToken(); location.reload() }
   const topZ = Math.max(0, ...fileWindows.filter(w=>!w.minimized).map(w=>w.zIndex||80), ...terminalWindows.filter(w=>!w.minimized).map(w=>w.zIndex||80), ...taskLogWindows.filter(w=>!w.minimized).map(w=>w.zIndex||80), ...taskHistoryWindows.filter(w=>!w.minimized).map(w=>w.zIndex||80))
-  const nav = [
-    ['overview', '系统概览', Gauge, true],
-    ['tasks', '任务中心', ClipboardList, true],
-    ['hosts', '主机终端', Server, admin],
-    ['ssh-keys', '密钥管理', KeyRound, admin],
-    ['notifications', '通知管理', BellRing, admin],
-    ['users', '用户管理', UsersRound, admin],
-    ['groups', '任务分组', Boxes, admin],
-    ['audit', '审计日志', ShieldCheck, admin],
-    ['settings', '系统设置', SlidersHorizontal, admin],
-  ].filter(x => x[3])
+  function openNav(e, id) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    navigate(id)
+  }
   return <div className="shell">
     <div className="workspace">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">HP</div><div><div className="brand-title">HP-Deploy</div><div className="muted small">运维部署控制台</div></div></div>
       <div className="side-user"><div><div className="badge success">{user.role === 'admin' ? '超级管理员' : '普通用户'}</div><div className="side-username">{user.username}</div></div><div className="settings-wrap" ref={settingsRef}><button className="ghost icon-btn" onClick={() => setSettingsOpen(v => !v)}><Settings size={16}/></button>{settingsOpen && <div className="settings-menu"><button className="ghost" onClick={() => { setPasswordOpen(true); setSettingsOpen(false) }}><KeyRound size={15}/>修改密码</button><button className="ghost" onClick={logout}><LogOut size={15}/>退出登录</button></div>}</div></div>
-      <div className="nav">{nav.map(([id, label, Icon]) => <button key={id} className={page === id ? 'active' : ''} onClick={() => setPage(id)}><Icon size={17}/>{label}</button>)}</div>
+      <div className="nav">{nav.map(([id, label, Icon]) => <a key={id} href={pathForPage(id)} className={page === id ? 'active' : ''} onClick={e => openNav(e, id)}><Icon size={17}/>{label}</a>)}</div>
     </aside>
     <main className="main">
       <ErrorBoundary resetKey={page}>
@@ -85,6 +163,7 @@ export function App() {
         {page === 'hosts' && <Hosts onOpenFiles={openFiles} onOpenTerminal={openTerminal}/>}
         {page === 'ssh-keys' && <SshKeys/>}
         {page === 'notifications' && <Notifications/>}
+        {page === 'api-keys' && <ApiKeys/>}
         {page === 'users' && <Users/>}
         {page === 'groups' && <Groups/>}
         {page === 'audit' && <Audit/>}

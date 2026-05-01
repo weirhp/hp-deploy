@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react'
 import { BellRing, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { api } from '../api'
-import { Empty, Field, Modal, Page, FullInlineLoader, SelectBox } from '../components/ui'
+import { ConfirmDialog, Empty, Field, Modal, Page, FullInlineLoader, SelectBox } from '../components/ui'
 
 const emptyConfig = {name:'', provider:'dingding', hook_url:'', secret:'', is_active:true, description:''}
 
 export function Notifications() {
   const [rows,setRows]=useState([]), [q,setQ]=useState(''), [creating,setCreating]=useState(false), [editing,setEditing]=useState(null)
-  const [form,setForm]=useState(emptyConfig), [loading,setLoading]=useState(false), [saving,setSaving]=useState(false), [error,setError]=useState('')
+  const [form,setForm]=useState(emptyConfig), [loading,setLoading]=useState(false), [saving,setSaving]=useState(false), [error,setError]=useState(''), [deleting,setDeleting]=useState(null)
   async function load(){ setLoading(true); setError(''); try{ setRows(await api('/notification-configs')) } catch(e){ setError(e.message || String(e)) } finally{ setLoading(false) } }
   useEffect(()=>{load()},[])
   const filtered = rows.filter(row => !q || [row.name,row.provider,row.description].some(v => (v || '').toLowerCase().includes(q.toLowerCase())))
@@ -25,7 +25,7 @@ export function Notifications() {
     } catch(e) { setError(e.message || String(e)) }
     finally { setSaving(false) }
   }
-  async function remove(row){ if(!confirm(`确认删除通知配置 ${row.name}？`)) return; await api(`/notification-configs/${row.id}`,{method:'DELETE'}); load() }
+  async function remove(row){ await api(`/notification-configs/${row.id}`,{method:'DELETE'}); setDeleting(null); load() }
   async function test(row){
     setError('')
     try { await api(`/notification-configs/${row.id}/test`,{method:'POST'}); setError(`${row.name} 测试消息已发送`) }
@@ -35,9 +35,10 @@ export function Notifications() {
     <div className="card"><div className="card-body">
       <div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索配置名称、渠道..."/><button className="secondary" onClick={load}><RefreshCw size={15}/>刷新</button></div>
       {error && <div className="error" style={{marginBottom:12}}>{error}</div>}
-      {loading ? <FullInlineLoader/> : filtered.length ? <div className="table-wrap"><table><thead><tr><th>名称</th><th>渠道</th><th>Hook</th><th>Secret</th><th>状态</th><th>说明</th><th>操作</th></tr></thead><tbody>{filtered.map(row=><tr key={row.id}><td><strong>{row.name}</strong></td><td><span className="badge">{row.provider}</span></td><td>{row.hook_url_masked}</td><td>{row.secret_set ? '已配置' : '未配置'}</td><td>{row.is_active ? <span className="badge success">启用</span> : <span className="badge danger">禁用</span>}</td><td>{row.description || '-'}</td><td><div className="actions"><button className="secondary" onClick={()=>test(row)}>测试</button><button className="secondary" onClick={()=>setEditing({...row, hook_url:'', secret:''})}>编辑</button><button className="danger" onClick={()=>remove(row)}><Trash2 size={14}/>删除</button></div></td></tr>)}</tbody></table></div> : <Empty text="暂无通知配置，点击右上角新增。"/>}
+      {loading ? <FullInlineLoader/> : filtered.length ? <div className="table-wrap"><table><thead><tr><th>名称</th><th>渠道</th><th>Hook</th><th>Secret</th><th>状态</th><th>说明</th><th>操作</th></tr></thead><tbody>{filtered.map(row=><tr key={row.id}><td><strong>{row.name}</strong></td><td><span className="badge">{row.provider}</span></td><td>{row.hook_url_masked}</td><td>{row.secret_set ? '已配置' : '未配置'}</td><td>{row.is_active ? <span className="badge success">启用</span> : <span className="badge danger">禁用</span>}</td><td>{row.description || '-'}</td><td><div className="actions"><button className="secondary" onClick={()=>test(row)}>测试</button><button className="secondary" onClick={()=>setEditing({...row, hook_url:'', secret:''})}>编辑</button><button className="danger" onClick={()=>setDeleting(row)}><Trash2 size={14}/>删除</button></div></td></tr>)}</tbody></table></div> : <Empty text="暂无通知配置，点击右上角新增。"/>}
     </div></div>
     {(creating || editing) && <NotificationModal form={editing || form} setForm={editing ? setEditing : setForm} editing={Boolean(editing)} error={error} saving={saving} onSave={save} onClose={()=>{setCreating(false); setEditing(null); setError('')}}/>}
+    {deleting && <ConfirmDialog title="删除通知配置" message={`确认删除通知配置「${deleting.name}」？`} detail="删除后，关联任务将无法继续使用这个通知渠道。" confirmText="删除配置" onCancel={()=>setDeleting(null)} onConfirm={()=>remove(deleting)}/>}
   </Page>
 }
 

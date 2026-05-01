@@ -2,6 +2,9 @@ services:
   backend:
     build:
       context: ./backend
+      args:
+        PYTHON_BASE_IMAGE: "${PYTHON_BASE_IMAGE:-python:3.12-slim}"
+        PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
     image: hp-deploy-backend:latest
     restart: unless-stopped
     environment:
@@ -23,6 +26,10 @@ services:
   frontend:
     build:
       context: ./frontend
+      args:
+        NODE_BASE_IMAGE: "${NODE_BASE_IMAGE:-node:22-alpine}"
+        NGINX_BASE_IMAGE: "${NGINX_BASE_IMAGE:-nginx:1.27-alpine}"
+        NPM_REGISTRY: "${NPM_REGISTRY:-https://registry.npmmirror.com}"
     image: hp-deploy-frontend:latest
     restart: unless-stopped
     depends_on:

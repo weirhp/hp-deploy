@@ -85,7 +85,42 @@ docker-start.bat
 docker-stop.bat
 ```
 
-Linux/macOS 可使用：
+Linux/macOS 可使用统一部署脚本：
+
+```sh
+sh scripts/linux-deploy.sh init-env production
+sh scripts/linux-deploy.sh start production
+```
+
+停止、重启、查看状态和日志：
+
+```sh
+sh scripts/linux-deploy.sh stop production
+sh scripts/linux-deploy.sh restart production
+sh scripts/linux-deploy.sh status production
+sh scripts/linux-deploy.sh logs production
+```
+
+只看某个服务日志：
+
+```sh
+sh scripts/linux-deploy.sh backend-logs production
+sh scripts/linux-deploy.sh frontend-logs production
+```
+
+手动执行数据库迁移：
+
+```sh
+sh scripts/linux-deploy.sh migrate production
+```
+
+备份运行数据：
+
+```sh
+sh scripts/linux-deploy.sh backup production
+```
+
+兼容脚本仍可使用：
 
 ```sh
 sh scripts/docker-start.sh production
@@ -98,3 +133,17 @@ Compose 默认暴露：
 - 后端 API：`http://localhost:8000`
 
 前端容器会在启动时生成 `config.js`，可通过 `.env.production` 中的 `FRONTEND_API_BASE` 和 `FRONTEND_WS_BASE` 调整运行时 API / WebSocket 地址。
+
+### 国内环境构建
+
+`.env.production.example` 已内置国内构建参数：
+
+```env
+PYTHON_BASE_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/python:3.12-slim
+NODE_BASE_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/node:22-alpine
+NGINX_BASE_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/nginx:1.27-alpine
+PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+NPM_REGISTRY=https://registry.npmmirror.com
+```
+
+如果服务器已有公司内部镜像仓库，直接把 `PYTHON_BASE_IMAGE`、`NODE_BASE_IMAGE`、`NGINX_BASE_IMAGE` 改成内部镜像地址即可。Linux 部署脚本默认启用 BuildKit，以便复用 pip/npm 构建缓存。

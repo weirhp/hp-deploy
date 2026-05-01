@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import hashlib
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -59,3 +61,11 @@ def decrypt_text(value: str | None) -> str | None:
     if value is None or value == "":
         return None
     return _fernet.decrypt(value.encode("utf-8")).decode("utf-8")
+
+
+def generate_api_key() -> str:
+    return "hpd_" + secrets.token_urlsafe(32)
+
+
+def hash_api_key(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()

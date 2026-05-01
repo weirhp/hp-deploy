@@ -8,9 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_admin
+from app.api.deps import get_current_actor, require_admin
 from app.core.config import settings
-from app.db.models import TaskLogPath, User
+from app.db.models import ApiKey, TaskLogPath, User
 from app.db.session import get_db
 from app.api.tasks import ensure_task_visible
 from app.services.audit import audit
@@ -19,8 +19,8 @@ from app.services.ssh import ssh_client
 router = APIRouter(prefix="/tasks", tags=["logs"])
 
 
-def _ensure_log_path(db: Session, task_id: int, lp_id: int, user: User) -> TaskLogPath:
-    task = ensure_task_visible(db, user, task_id)
+def _ensure_log_path(db: Session, task_id: int, lp_id: int, actor: User | ApiKey) -> TaskLogPath:
+    task = ensure_task_visible(db, actor, task_id)
     for lp in task.log_paths:
         if lp.id == lp_id:
             return lp
@@ -44,8 +44,8 @@ def _host_for_log_path(lp: TaskLogPath):
 
 
 @router.get("/{task_id}/log-paths/{lp_id}/list")
-def list_remote_logs(task_id: int, lp_id: int, path: str = Query(default="."), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    lp = _ensure_log_path(db, task_id, lp_id, current_user)
+def list_remote_logs(task_id: int, lp_id: int, path: str = Query(default="."), current_actor: User | ApiKey = Depends(get_current_actor), db: Session = Depends(get_db)):
+    lp = _ensure_log_path(db, task_id, lp_id, current_actor)
     host = _host_for_log_path(lp)
     remote_dir = _safe_join(lp.path, path)
     with ssh_client(host) as client:
@@ -69,10 +69,10 @@ def preview_remote_log(
     lines: int = Query(default=settings.log_preview_default_lines),
     start: int | None = Query(default=None),
     end: int | None = Query(default=None),
-    current_user: User = Depends(get_current_user),
+    current_actor: User | ApiKey = Depends(get_current_actor),
     db: Session = Depends(get_db),
 ):
-    lp = _ensure_log_path(db, task_id, lp_id, current_user)
+    lp = _ensure_log_path(db, task_id, lp_id, current_actor)
     host = _host_for_log_path(lp)
     remote_file = _safe_join(lp.path, file)
     if start is not None and end is not None:
@@ -91,8 +91,8 @@ def preview_remote_log(
 
 
 @router.get("/{task_id}/log-paths/{lp_id}/stat")
-def stat_remote_log(task_id: int, lp_id: int, file: str = Query(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    lp = _ensure_log_path(db, task_id, lp_id, current_user)
+def stat_remote_log(task_id: int, lp_id: int, file: str = Query(...), current_actor: User | ApiKey = Depends(get_current_actor), db: Session = Depends(get_db)):
+    lp = _ensure_log_path(db, task_id, lp_id, current_actor)
     host = _host_for_log_path(lp)
     remote_file = _safe_join(lp.path, file)
     with ssh_client(host) as client:
@@ -140,8 +140,8 @@ def delete_remote_log(task_id: int, lp_id: int, file: str = Query(...), admin: U
 
 
 @router.get("/{task_id}/log-paths/{lp_id}/download")
-def download_remote_log(task_id: int, lp_id: int, file: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    lp = _ensure_log_path(db, task_id, lp_id, current_user)
+def download_remote_log(task_id: int, lp_id: int, file: str, current_actor: User | ApiKey = Depends(get_current_actor), db: Session = Depends(get_db)):
+    lp = _ensure_log_path(db, task_id, lp_id, current_actor)
     host = _host_for_log_path(lp)
     remote_file = _safe_join(lp.path, file)
 

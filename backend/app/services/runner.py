@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shlex
+import shutil
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -66,7 +67,7 @@ def _export_lines(params: dict) -> str:
     return "\n".join(lines)
 
 
-def _resolve_dynamic_params(params: dict, *, user: User, task: Task, execution_id: int) -> dict:
+def _resolve_dynamic_params(params: dict, *, user: User | None, task: Task, execution_id: int) -> dict:
     now = datetime.utcnow()
     values = {
         "{{now}}": now.strftime("%Y-%m-%d %H:%M:%S"),
@@ -75,7 +76,7 @@ def _resolve_dynamic_params(params: dict, *, user: User, task: Task, execution_i
         "{{timestamp}}": str(int(now.timestamp())),
         "{{timestamp_ms}}": str(int(now.timestamp() * 1000)),
         "{{uuid}}": str(uuid4()),
-        "{{user}}": user.username,
+        "{{user}}": user.username if user else "api-key",
         "{{task_id}}": str(task.id),
         "{{execution_id}}": str(execution_id),
     }
@@ -91,7 +92,16 @@ def _resolve_dynamic_params(params: dict, *, user: User, task: Task, execution_i
     return {key: resolve(value) for key, value in params.items()}
 
 
-def start_execution(db: Session, task: Task, user: User, params: dict) -> Execution:
+def _with_default_params(task: Task, params: dict) -> dict:
+    merged = {}
+    for param in task.params:
+        if param.default_value not in (None, ""):
+            merged[param.key] = param.default_value
+    merged.update(params or {})
+    return merged
+
+
+def start_execution(db: Session, task: Task, user: User | None, params: dict) -> Execution:
     existing = db.scalar(
         select(Execution)
         .where(Execution.task_id == task.id, Execution.status.in_(ACTIVE_EXECUTION_STATUSES))
@@ -102,13 +112,16 @@ def start_execution(db: Session, task: Task, user: User, params: dict) -> Execut
         return existing
     execution = Execution(
         task_id=task.id,
-        triggered_by=user.id,
+        triggered_by=user.id if user else None,
         status="pending" if count_running_executions(db) < get_max_concurrent_executions(db) else "queued",
         params_json="{}",
     )
     db.add(execution)
     db.flush()
-    execution.params_json = json.dumps(_resolve_dynamic_params(params, user=user, task=task, execution_id=execution.id), ensure_ascii=False)
+    execution.params_json = json.dumps(
+        _resolve_dynamic_params(_with_default_params(task, params), user=user, task=task, execution_id=execution.id),
+        ensure_ascii=False,
+    )
     for host in task.hosts:
         db.add(ExecutionHost(execution_id=execution.id, host_id=host.id, status="pending"))
     db.flush()
@@ -167,6 +180,7 @@ def _run_execution_thread(execution_id: int) -> None:
             db.commit()
             notify_execution_finished(execution)
             asyncio.run(manager.broadcast_execution(execution_id, {"type": "status", "status": execution.status}))
+            prune_task_history(db, task)
         except Exception as exc:
             _mark_execution_failed(db, execution_id, exc)
     finally:
@@ -193,10 +207,27 @@ def _mark_execution_failed(db: Session, execution_id: int, exc: Exception) -> No
             eh.finished_at = now
     db.commit()
     notify_execution_finished(execution)
+    prune_task_history(db, execution.task)
     try:
         asyncio.run(manager.broadcast_execution(execution_id, {"type": "status", "status": "failed", "error": summary}))
     except Exception:
         pass
+
+
+def prune_task_history(db: Session, task: Task) -> None:
+    keep = task.history_keep_count if task.history_keep_count is not None else settings.exec_history_keep_per_task
+    if keep < 0:
+        return
+    rows = db.scalars(select(Execution).where(Execution.task_id == task.id).order_by(Execution.id.desc())).all()
+    stale = rows[keep:] if keep else rows
+    if not stale:
+        return
+    for execution in stale:
+        log_dir = Path(settings.exec_log_dir) / str(task.id) / str(execution.id)
+        db.delete(execution)
+        if log_dir.exists():
+            shutil.rmtree(log_dir, ignore_errors=True)
+    db.commit()
 
 
 def start_queued_executions() -> None:

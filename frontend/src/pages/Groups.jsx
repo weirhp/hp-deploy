@@ -1,24 +1,25 @@
 ﻿import React, { useEffect, useState } from 'react'
 import { Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { api } from '../api'
-import { Empty, Field, Modal, Page } from '../components/ui'
+import { ConfirmDialog, Empty, Field, Modal, Page } from '../components/ui'
 
 export function Groups(){
   const emptyGroup = {name:'',description:''}
-  const [rows,setRows]=useState([]),[form,setForm]=useState(emptyGroup),[q,setQ]=useState(''),[creating,setCreating]=useState(false),[editing,setEditing]=useState(null)
+  const [rows,setRows]=useState([]),[form,setForm]=useState(emptyGroup),[q,setQ]=useState(''),[creating,setCreating]=useState(false),[editing,setEditing]=useState(null),[deleting,setDeleting]=useState(null)
   const load=()=>api('/task-groups').then(setRows)
   useEffect(()=>{load()},[])
   const filtered = rows.filter(g => !q || [g.name,g.description].some(v => (v || '').toLowerCase().includes(q.toLowerCase())))
   async function add(){await api('/task-groups',{method:'POST',body:JSON.stringify(form)}); setForm(emptyGroup); setCreating(false); load()}
   async function update(){await api(`/task-groups/${editing.id}`,{method:'PUT',body:JSON.stringify({name:editing.name,description:editing.description})}); setEditing(null); load()}
-  async function remove(group){if(!confirm(`确认删除任务分组 ${group.name}？`)) return; await api(`/task-groups/${group.id}`,{method:'DELETE'}); load()}
+  async function remove(group){await api(`/task-groups/${group.id}`,{method:'DELETE'}); setDeleting(null); load()}
   return <Page title="任务分组" desc="默认展示分组列表，可搜索，支持新增、编辑和删除。" actions={<button onClick={()=>setCreating(true)}><Plus size={15}/>新增分组</button>}>
     <div className="card"><div className="card-body">
       <div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索分组名称或描述..."/><button className="secondary" onClick={load}><RefreshCw size={15}/>刷新</button></div>
-      {filtered.length ? <GroupTable rows={filtered} onEdit={setEditing} onDelete={remove}/> : <Empty text="暂无任务分组，点击右上角新增分组。"/>}
+      {filtered.length ? <GroupTable rows={filtered} onEdit={setEditing} onDelete={setDeleting}/> : <Empty text="暂无任务分组，点击右上角新增分组。"/>}
     </div></div>
     {creating && <GroupModal title="新增任务分组" form={form} setForm={setForm} onSave={add} onClose={()=>setCreating(false)}/>} 
     {editing && <GroupModal title={`编辑任务分组：${editing.name}`} form={editing} setForm={setEditing} onSave={update} onClose={()=>setEditing(null)}/>} 
+    {deleting && <ConfirmDialog title="删除任务分组" message={`确认删除任务分组「${deleting.name}」？`} detail="删除分组可能影响用户授权和任务可见范围。" confirmText="删除分组" onCancel={()=>setDeleting(null)} onConfirm={()=>remove(deleting)}/>}
   </Page>
 }
 

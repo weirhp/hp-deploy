@@ -37,6 +37,12 @@ class TaskNotificationRel(Base):
     notification_config_id: Mapped[int] = mapped_column(ForeignKey("notification_configs.id", ondelete="CASCADE"), primary_key=True)
 
 
+class ApiKeyTaskRel(Base):
+    __tablename__ = "api_key_task_rel"
+    api_key_id: Mapped[int] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"), primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+
+
 class User(Base, TimestampMixin):
     __tablename__ = "users"
 
@@ -124,6 +130,20 @@ class NotificationConfig(Base, TimestampMixin):
         return bool(self.secret_enc)
 
 
+class ApiKey(Base, TimestampMixin):
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    key_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    key_prefix: Mapped[str] = mapped_column(String(16), index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    tasks: Mapped[list[Task]] = relationship(secondary="api_key_task_rel", back_populates="api_keys", lazy="selectin")
+
+
 class Task(Base, TimestampMixin):
     __tablename__ = "tasks"
 
@@ -134,6 +154,7 @@ class Task(Base, TimestampMixin):
     work_dir: Mapped[str | None] = mapped_column(String(500), nullable=True)
     timeout_sec: Mapped[int] = mapped_column(Integer, default=1800)
     run_mode: Mapped[str] = mapped_column(String(16), default="parallel")
+    history_keep_count: Mapped[int] = mapped_column(Integer, default=200)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
     hosts: Mapped[list[Host]] = relationship(secondary="task_host", back_populates="tasks", lazy="selectin")
@@ -141,10 +162,17 @@ class Task(Base, TimestampMixin):
         secondary="task_group_rel", back_populates="tasks", lazy="selectin"
     )
     log_paths: Mapped[list[TaskLogPath]] = relationship(back_populates="task", cascade="all, delete-orphan", lazy="selectin")
-    params: Mapped[list[TaskParam]] = relationship(back_populates="task", cascade="all, delete-orphan", lazy="selectin", order_by="TaskParam.sort_order")
+    params: Mapped[list[TaskParam]] = relationship(
+        back_populates="task",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="TaskParam.sort_order",
+        foreign_keys="TaskParam.task_id",
+    )
     notification_configs: Mapped[list[NotificationConfig]] = relationship(
         secondary="task_notification_rel", back_populates="tasks", lazy="selectin"
     )
+    api_keys: Mapped[list[ApiKey]] = relationship(secondary="api_key_task_rel", back_populates="tasks", lazy="selectin")
 
 
 class TaskLogPath(Base):
@@ -169,13 +197,14 @@ class TaskParam(Base):
     key: Mapped[str] = mapped_column(String(64))
     label: Mapped[str] = mapped_column(String(128))
     type: Mapped[str] = mapped_column(String(16), default="text")
+    source_task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
     required: Mapped[bool] = mapped_column(Boolean, default=False)
     default_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     multiple: Mapped[bool] = mapped_column(Boolean, default=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
 
-    task: Mapped[Task] = relationship(back_populates="params")
+    task: Mapped[Task] = relationship(back_populates="params", foreign_keys=[task_id])
 
     @property
     def options(self) -> list[str]:

@@ -8,7 +8,8 @@ export function setToken(t) { localStorage.setItem('hp_token', t) }
 export function clearToken() { localStorage.removeItem('hp_token') }
 
 export async function api(path, options = {}) {
-  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) }
+  const isFormData = options.body instanceof FormData
+  const headers = { ...(isFormData ? {} : {'Content-Type': 'application/json'}), ...(options.headers || {}) }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers })

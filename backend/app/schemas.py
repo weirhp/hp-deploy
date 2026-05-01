@@ -133,6 +133,39 @@ class NotificationConfigOut(BaseModel):
         from_attributes = True
 
 
+class ApiKeyCreate(BaseModel):
+    name: str
+    is_active: bool = True
+    description: str | None = None
+    task_ids: list[int] = []
+
+
+class ApiKeyUpdate(BaseModel):
+    name: str | None = None
+    is_active: bool | None = None
+    description: str | None = None
+    task_ids: list[int] | None = None
+
+
+class ApiKeyOut(BaseModel):
+    id: int
+    name: str
+    key_prefix: str
+    is_active: bool
+    description: str | None
+    last_used_at: datetime | None = None
+    created_at: datetime | None = None
+    tasks: list["TaskLiteOut"] = []
+
+    class Config:
+        from_attributes = True
+
+
+class ApiKeyCreateOut(BaseModel):
+    api_key: ApiKeyOut
+    key: str
+
+
 class HostBase(BaseModel):
     name: str
     address: str
@@ -179,7 +212,8 @@ class TaskParamIn(BaseModel):
     id: int | None = None
     key: str
     label: str
-    type: Literal["text", "select"] = "text"
+    type: Literal["text", "select", "execution_id"] = "text"
+    source_task_id: int | None = None
     required: bool = False
     default_value: str | None = None
     options: list[str] = []
@@ -201,6 +235,7 @@ class TaskCreate(BaseModel):
     work_dir: str | None = None
     timeout_sec: int = 1800
     run_mode: Literal["parallel", "serial"] = "parallel"
+    history_keep_count: int = Field(default=200, ge=0, le=10000)
     host_ids: list[int]
     task_group_ids: list[int]
     log_paths: list[TaskLogPathIn] = []
@@ -215,6 +250,7 @@ class TaskUpdate(BaseModel):
     work_dir: str | None = None
     timeout_sec: int | None = None
     run_mode: Literal["parallel", "serial"] | None = None
+    history_keep_count: int | None = Field(default=None, ge=0, le=10000)
     host_ids: list[int] | None = None
     task_group_ids: list[int] | None = None
     log_paths: list[TaskLogPathIn] | None = None
@@ -241,11 +277,20 @@ class TaskOut(BaseModel):
     work_dir: str | None
     timeout_sec: int
     run_mode: str
+    history_keep_count: int | None = 200
     hosts: list[HostOut] = []
     task_groups: list[TaskGroupOut] = []
     log_paths: list[TaskLogPathOut] = []
     params: list[TaskParamOut] = []
     notification_configs: list[NotificationConfigOut] = []
+
+    class Config:
+        from_attributes = True
+
+
+class TaskLiteOut(BaseModel):
+    id: int
+    name: str
 
     class Config:
         from_attributes = True

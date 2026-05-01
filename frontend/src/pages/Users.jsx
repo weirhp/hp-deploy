@@ -1,12 +1,12 @@
 ﻿import React, { useEffect, useState } from 'react'
 import { Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { api } from '../api'
-import { Empty, Field, Modal, Page, Picker, SelectBox } from '../components/ui'
+import { ConfirmDialog, Empty, Field, Modal, Page, Picker, SelectBox } from '../components/ui'
 
 export function Users(){
   const emptyUser = {username:'',password:'',role:'user',is_active:true,task_group_ids:[]}
   const [rows,setRows]=useState([]),[groups,setGroups]=useState([]),[q,setQ]=useState(''),[form,setForm]=useState(emptyUser),[creating,setCreating]=useState(false),[editing,setEditing]=useState(null),[resetting,setResetting]=useState(null)
-  const [error,setError]=useState(''), [saving,setSaving]=useState(false)
+  const [error,setError]=useState(''), [saving,setSaving]=useState(false), [deleting,setDeleting]=useState(null)
   const load=async()=>{setRows(await api('/users'));setGroups(await api('/task-groups'))}
   useEffect(()=>{load()},[])
   const filtered = rows.filter(u => !q || [u.username,u.role].some(v => (v || '').toLowerCase().includes(q.toLowerCase())))
@@ -16,7 +16,7 @@ export function Users(){
     await submit(async()=>{await api('/users',{method:'POST',body:JSON.stringify({...form, username:form.username.trim()})}); setForm(emptyUser); setCreating(false); await load()})
   }
   async function updateUser(payload){await submit(async()=>{await api(`/users/${editing.id}`,{method:'PUT',body:JSON.stringify(payload)}); setEditing(null); await load()})}
-  async function deleteUser(user){if(!confirm(`确认删除用户 ${user.username}？`)) return; await submit(async()=>{await api(`/users/${user.id}`,{method:'DELETE'}); await load()})}
+  async function deleteUser(user){await submit(async()=>{await api(`/users/${user.id}`,{method:'DELETE'}); setDeleting(null); await load()})}
   async function resetPassword(password){
     if (password.length < 8) { setError('新密码至少 8 位'); return }
     await submit(async()=>{await api(`/users/${resetting.id}/reset-password`,{method:'POST',body:JSON.stringify({password})}); setResetting(null)})
@@ -31,11 +31,12 @@ export function Users(){
     <div className="card"><div className="card-body">
       <div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索用户名或角色..."/><button className="secondary" onClick={load}><RefreshCw size={15}/>刷新</button></div>
       {error && <div className="error" style={{marginBottom:12}}>{error}</div>}
-      {filtered.length ? <UserTable rows={filtered} onEdit={u=>setEditing(toUserForm(u))} onReset={setResetting} onDelete={deleteUser}/> : <Empty text="暂无用户，点击右上角新增用户。"/>}
+      {filtered.length ? <UserTable rows={filtered} onEdit={u=>setEditing(toUserForm(u))} onReset={setResetting} onDelete={setDeleting}/> : <Empty text="暂无用户，点击右上角新增用户。"/>}
     </div></div>
     {creating && <UserCreateModal form={form} setForm={setForm} groups={groups} saving={saving} error={error} onSave={add} onClose={()=>{setCreating(false); setError('')}}/>} 
     {editing && <UserEditModal form={editing} setForm={setEditing} groups={groups} saving={saving} error={error} onSave={()=>updateUser({role:editing.role,is_active:editing.is_active,task_group_ids:editing.task_group_ids})} onClose={()=>{setEditing(null); setError('')}}/>} 
     {resetting && <ResetPasswordModal user={resetting} saving={saving} error={error} onSave={resetPassword} onClose={()=>{setResetting(null); setError('')}}/>} 
+    {deleting && <ConfirmDialog title="删除用户" message={`确认删除用户「${deleting.username}」？`} detail="删除后该用户将无法登录，相关审计记录仍会保留。" confirmText="删除用户" onCancel={()=>setDeleting(null)} onConfirm={()=>deleteUser(deleting)}/>}
   </Page>
 }
 

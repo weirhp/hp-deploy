@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import Depends, Header, HTTPException, WebSocket, status
 from jose import JWTError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import decode_access_token
-from app.db.models import User
+from app.core.security import decode_access_token, hash_api_key
+from app.db.models import ApiKey, User
 from app.db.session import get_db
 
 
@@ -30,6 +33,21 @@ def get_current_user(
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive or missing user")
     return user
+
+
+def get_current_actor(
+    authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> User | ApiKey:
+    if x_api_key:
+        api_key = db.scalar(select(ApiKey).where(ApiKey.key_hash == hash_api_key(x_api_key), ApiKey.is_active == True))
+        if not api_key:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
+        api_key.last_used_at = datetime.utcnow()
+        db.flush()
+        return api_key
+    return get_current_user(authorization=authorization, db=db)
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:

@@ -1,11 +1,12 @@
 ﻿import React, { useEffect, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
-import { Activity, FileCode2, FileText, Folder, FolderOpen, Loader2, Minus, Plus, RefreshCw, Save, Search, Settings, TerminalSquare, Trash2, X } from 'lucide-react'
+import { Activity, FileCode2, FileImage, FileText, Folder, FolderOpen, Loader2, Minus, Plus, RefreshCw, Save, Search, Settings, TerminalSquare, Trash2, Upload, X } from 'lucide-react'
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { api, wsUrl } from '../api'
+import { API_BASE, api, getToken, wsUrl } from '../api'
 import { useAsync } from '../hooks/useAsync'
-import { Empty, Field, Modal, Page, FullInlineLoader, SelectBox } from '../components/ui'
+import { ConfirmDialog, Empty, Field, Modal, Page, FullInlineLoader, SelectBox } from '../components/ui'
+import { isTouchNavigation } from '../utils/responsive'
 
 export function Hosts({ onOpenFiles, onOpenTerminal }) {
   const emptyHost = {name:'',address:'',port:22,username:'',auth_type:'password',credential_id:'',password:'',private_key:'',description:''}
@@ -41,41 +42,88 @@ function HostCreateModal({ form, setForm, keys, onSave, onClose }) {
 }
 
 export function HostFilesModal({ host, minimized, zIndex, onClose, onMinimize }) {
-  const [itemsByPath,setItemsByPath]=useState({}), [collapsedPaths,setCollapsedPaths]=useState(new Set()), [selected,setSelected]=useState(null), [content,setContent]=useState(''), [message,setMessage]=useState(''), [dirLoadingPath,setDirLoadingPath]=useState(''), [fileLoading,setFileLoading]=useState(false), [pathInput,setPathInput]=useState('/'), [fileMenuOpen,setFileMenuOpen]=useState(false), [confirmDelete,setConfirmDelete]=useState(false)
+  const [itemsByPath,setItemsByPath]=useState({}), [collapsedPaths,setCollapsedPaths]=useState(new Set()), [selected,setSelected]=useState(null), [content,setContent]=useState(''), [previewUrl,setPreviewUrl]=useState(''), [viewMode,setViewMode]=useState('text'), [message,setMessage]=useState(''), [dirLoadingPath,setDirLoadingPath]=useState(''), [fileLoading,setFileLoading]=useState(false), [uploading,setUploading]=useState(false), [pathInput,setPathInput]=useState('/'), [currentDir,setCurrentDir]=useState('/'), [fileMenuOpen,setFileMenuOpen]=useState(false), [confirmDelete,setConfirmDelete]=useState(false)
   const editorRef = useRef(null)
   const fileMenuRef = useRef(null)
+  const uploadInputRef = useRef(null)
   useEffect(()=>{loadDir('/')},[])
+  useEffect(()=>{
+    return () => { if(previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl) }
+  },[previewUrl])
   useEffect(()=>{
     if(!fileMenuOpen) return
     function closeMenu(e){ if(!fileMenuRef.current?.contains(e.target)) setFileMenuOpen(false) }
     document.addEventListener('pointerdown', closeMenu)
     return ()=>document.removeEventListener('pointerdown', closeMenu)
   },[fileMenuOpen])
-  async function loadDir(path){ const target = path || '/'; setDirLoadingPath(target); setMessage(''); try{ const rows = await api(`/hosts/${host.id}/files/list?path=${encodeURIComponent(target)}`); setItemsByPath(v=>({...v,[target]:rows})); setCollapsedPaths(v=>{ const next = new Set(v); next.delete(target); return next }); setPathInput(target) } catch(e){ setMessage(e.message || String(e)) } finally{ setDirLoadingPath('') } }
-  async function openPath(){ const path = pathInput.trim() || '/'; setFileLoading(true); try{ const r = await api(`/hosts/${host.id}/files/read?path=${encodeURIComponent(path)}`); setSelected({name:path.split('/').pop() || '/', path, type:'file', size:r.size}); setContent(r.content); editorRef.current?.setScrollTop(0); editorRef.current?.setPosition({lineNumber:1,column:1}) } catch { await loadDir(path) } finally { setFileLoading(false) } }
+  async function loadDir(path){ const target = path || '/'; setDirLoadingPath(target); setMessage(''); try{ const rows = await api(`/hosts/${host.id}/files/list?path=${encodeURIComponent(target)}`); setItemsByPath(v=>({...v,[target]:rows})); setCollapsedPaths(v=>{ const next = new Set(v); next.delete(target); return next }); setPathInput(target); setCurrentDir(target) } catch(e){ setMessage(e.message || String(e)) } finally{ setDirLoadingPath('') } }
+  async function openPath(){ const path = pathInput.trim() || '/'; if(isImagePath(path)){ await openImage({name:path.split('/').pop() || '/', path, type:'file'}); return } setFileLoading(true); try{ const r = await api(`/hosts/${host.id}/files/read?path=${encodeURIComponent(path)}`); setSelected({name:path.split('/').pop() || '/', path, type:'file', size:r.size}); setViewMode('text'); setPreviewUrl(''); setContent(r.content); editorRef.current?.setScrollTop(0); editorRef.current?.setPosition({lineNumber:1,column:1}) } catch { await loadDir(path) } finally { setFileLoading(false) } }
   async function toggleDir(item){ setPathInput(item.path); if(itemsByPath[item.path] && !collapsedPaths.has(item.path)){ setCollapsedPaths(v=>new Set(v).add(item.path)); return } setCollapsedPaths(v=>{ const next = new Set(v); next.delete(item.path); return next }); await loadDir(item.path) }
-  async function openItem(item){ if(item.type === 'dir'){ setPathInput(item.path); return } if(item.type !== 'file'){ setMessage('该类型文件暂不支持在线查看'); return } setSelected(item); setPathInput(item.path); setMessage(''); setFileLoading(true); try{ const r = await api(`/hosts/${host.id}/files/read?path=${encodeURIComponent(item.path)}`); setContent(r.content); editorRef.current?.setScrollTop(0); editorRef.current?.setPosition({lineNumber:1,column:1}) } catch(e){ setContent(''); setMessage(e.message || String(e)) } finally { setFileLoading(false) } }
+  async function openItem(item){ if(item.type === 'dir'){ setPathInput(item.path); if(isTouchNavigation()) await toggleDir(item); return } if(item.type !== 'file'){ setMessage('该类型文件暂不支持在线查看'); return } if(isImagePath(item.path)){ await openImage(item); return } setSelected(item); setPathInput(item.path); setMessage(''); setFileLoading(true); try{ const r = await api(`/hosts/${host.id}/files/read?path=${encodeURIComponent(item.path)}`); setViewMode('text'); setPreviewUrl(''); setContent(r.content); editorRef.current?.setScrollTop(0); editorRef.current?.setPosition({lineNumber:1,column:1}) } catch(e){ setContent(''); setPreviewUrl(''); setMessage(e.message || String(e)) } finally { setFileLoading(false) } }
   async function saveFile(){ if(!selected) return; await api(`/hosts/${host.id}/files/write?path=${encodeURIComponent(selected.path)}`,{method:'PUT',body:JSON.stringify({content})}); setMessage('保存成功') }
-  async function deleteFile(){ if(!selected) return; await api(`/hosts/${host.id}/files?path=${encodeURIComponent(selected.path)}`,{method:'DELETE'}); setConfirmDelete(false); setMessage('删除成功'); const parent = parentPath(selected.path); setSelected(null); setContent(''); setPathInput(parent); await loadDir(parent) }
+  async function deleteFile(){ if(!selected) return; await api(`/hosts/${host.id}/files?path=${encodeURIComponent(selected.path)}`,{method:'DELETE'}); setConfirmDelete(false); setMessage('删除成功'); const parent = parentPath(selected.path); setSelected(null); setContent(''); setPreviewUrl(''); setViewMode('text'); setPathInput(parent); await loadDir(parent) }
+  async function uploadFiles(e){
+    const files = Array.from(e.target.files || [])
+    e.target.value = ''
+    if(!files.length) return
+    const target = currentDir || '/'
+    const form = new FormData()
+    files.forEach(file => form.append('files', file))
+    setUploading(true)
+    setMessage(`正在上传 ${files.length} 个文件到 ${target}...`)
+    try {
+      const r = await api(`/hosts/${host.id}/files/upload?path=${encodeURIComponent(target)}`, {method:'POST', body:form})
+      setMessage(`已上传 ${r.files?.length || files.length} 个文件到 ${target}`)
+      await loadDir(target)
+    } catch(e) {
+      setMessage(e.message || String(e))
+    } finally {
+      setUploading(false)
+    }
+  }
+  async function openImage(item){
+    setSelected(item)
+    setPathInput(item.path)
+    setContent('')
+    setViewMode('image')
+    setMessage('')
+    setPreviewUrl('')
+    setFileLoading(true)
+    try {
+      const res = await fetch(`${API_BASE}/hosts/${host.id}/files/image?path=${encodeURIComponent(item.path)}`, {headers:{Authorization:`Bearer ${getToken()}`}})
+      if(!res.ok) {
+        let detail = await res.text()
+        try { detail = JSON.parse(detail).detail || detail } catch {}
+        throw new Error(detail || `HTTP ${res.status}`)
+      }
+      const blob = await res.blob()
+      setPreviewUrl(URL.createObjectURL(blob))
+    } catch(e) {
+      setMessage(e.message || String(e))
+    } finally {
+      setFileLoading(false)
+    }
+  }
   function parentPath(path){ const parts = path.split('/').filter(Boolean); parts.pop(); return '/' + parts.join('/') }
+  function isImagePath(path){ return /\.(apng|avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i.test(path || '') }
   function language(path){ const ext = path?.split('.').pop()?.toLowerCase(); return ({js:'javascript',jsx:'javascript',ts:'typescript',tsx:'typescript',py:'python',sh:'shell',bash:'shell',json:'json',yml:'yaml',yaml:'yaml',html:'html',css:'css',md:'markdown',xml:'xml',sql:'sql'}[ext] || 'plaintext') }
   function renderTree(path='/') {
     const rows = itemsByPath[path] || []
     return <div className="tree-list">{rows.map(item=>{
       const dirOpen = item.type === 'dir' && itemsByPath[item.path] && !collapsedPaths.has(item.path)
-      return <div key={item.path}><button className={`tree-item ${selected?.path===item.path?'active':''}`} onClick={()=>openItem(item)} onDoubleClick={()=>item.type==='dir'&&toggleDir(item)}><span className="tree-name">{item.type==='dir' ? (dirOpen ? <FolderOpen size={15}/> : <Folder size={15}/>) : <FileText size={15}/>}<span>{item.name}</span>{dirLoadingPath===item.path && <Loader2 className="tree-spinner" size={13}/>}</span><span className="muted small">{item.type==='file'?`${item.size} bytes`:''}</span></button>{dirOpen && <div className="tree-child">{renderTree(item.path)}</div>}</div>
+      return <div key={item.path}><button className={`tree-item ${selected?.path===item.path?'active':''}`} onClick={()=>openItem(item)} onDoubleClick={()=>item.type==='dir'&&!isTouchNavigation()&&toggleDir(item)}><span className="tree-name">{item.type==='dir' ? (dirOpen ? <FolderOpen size={15}/> : <Folder size={15}/>) : isImagePath(item.path) ? <FileImage size={15}/> : <FileText size={15}/>}<span>{item.name}</span>{dirLoadingPath===item.path && <Loader2 className="tree-spinner" size={13}/>}</span><span className="muted small">{item.type==='file'?`${item.size} bytes`:''}</span></button>{dirOpen && <div className="tree-child">{renderTree(item.path)}</div>}</div>
     })}</div>
   }
-  const busy = Boolean(dirLoadingPath) || fileLoading
+  const busy = Boolean(dirLoadingPath) || fileLoading || uploading
   return <>
     <div className={`fullscreen-window ${minimized ? 'minimized' : ''}`} style={{zIndex}}>
       <div className="fullscreen-titlebar"><div><strong>系统文件 - {host.name}</strong><div className="muted small">{selected?.path || '浏览远程主机文件系统'}</div></div><div className="actions"><button className="ghost icon-btn" title="最小化" onClick={onMinimize}><Minus size={16}/></button><button className="ghost icon-btn" title="关闭" onClick={onClose}><X size={16}/></button></div></div>
       <div className="file-manager fullscreen-file-manager">
         <aside className="file-tree"><div className="sticky-tools"><div className="path-row"><input value={pathInput} onChange={e=>setPathInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')openPath()}} placeholder="输入文件或目录路径，如 /etc/hosts"/><button className="icon-btn" title="打开路径" disabled={busy} onClick={openPath}>{fileLoading ? <Loader2 className="tree-spinner" size={15}/> : <FolderOpen size={15}/>}</button><button className="icon-btn ghost" title="刷新目录" disabled={Boolean(dirLoadingPath)} onClick={()=>loadDir(pathInput || '/')}>{dirLoadingPath ? <Loader2 className="tree-spinner" size={14}/> : <RefreshCw size={14}/>}</button></div></div><div className="tree-scroll">{renderTree('/')}</div></aside>
-        <section className="file-editor"><div className="editor-toolbar"><div className="path-row"><input value={pathInput} onChange={e=>setPathInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')openPath()}} placeholder="手动输入文件路径后回车打开"/></div><div className="file-action-row"><button className="icon-btn" title="打开" disabled={busy} onClick={openPath}>{fileLoading ? <Loader2 className="tree-spinner" size={15}/> : <FolderOpen size={15}/>}</button><button className="icon-btn" title="保存" disabled={!selected || fileLoading} onClick={saveFile}><Save size={15}/></button><div className="file-menu-wrap" ref={fileMenuRef}><button className="icon-btn ghost" title="文件设置" disabled={fileLoading} onClick={()=>setFileMenuOpen(v=>!v)}><Settings size={15}/></button>{fileMenuOpen && <div className="file-menu"><button className="ghost danger-text" disabled={!selected} onClick={()=>{setConfirmDelete(true); setFileMenuOpen(false)}}><Trash2 size={15}/>删除文件</button></div>}</div></div></div>{message && <div className="notice file-notice">{message}</div>}<div className="monaco-wrap fullscreen-monaco">{fileLoading && <div className="editor-loading"><Loader2 className="tree-spinner" size={18}/>正在打开文件...</div>}<Editor theme="vs-dark" language={language(selected?.path)} value={content} onMount={editor=>{editorRef.current=editor}} onChange={v=>setContent(v || '')} options={{fontSize:14,minimap:{enabled:false},wordWrap:'on',automaticLayout:true,scrollBeyondLastLine:false}}/></div></section>
+        <section className="file-editor"><div className="editor-toolbar"><div className="path-row"><input value={pathInput} onChange={e=>setPathInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')openPath()}} placeholder="手动输入文件路径后回车打开"/></div><div className="file-action-row"><input ref={uploadInputRef} className="sr-only" type="file" multiple onChange={uploadFiles}/><button className="icon-btn" title={`上传文件到 ${currentDir}`} disabled={busy} onClick={()=>uploadInputRef.current?.click()}>{uploading ? <Loader2 className="tree-spinner" size={15}/> : <Upload size={15}/>}</button><button className="icon-btn" title="打开" disabled={busy} onClick={openPath}>{fileLoading ? <Loader2 className="tree-spinner" size={15}/> : <FolderOpen size={15}/>}</button><button className="icon-btn" title="保存" disabled={!selected || viewMode !== 'text' || fileLoading || uploading} onClick={saveFile}><Save size={15}/></button><div className="file-menu-wrap" ref={fileMenuRef}><button className="icon-btn ghost" title="文件设置" disabled={fileLoading || uploading} onClick={()=>setFileMenuOpen(v=>!v)}><Settings size={15}/></button>{fileMenuOpen && <div className="file-menu"><button className="ghost danger-text" disabled={!selected} onClick={()=>{setConfirmDelete(true); setFileMenuOpen(false)}}><Trash2 size={15}/>删除文件</button></div>}</div></div></div>{message && <div className="notice file-notice">{message}</div>}{viewMode === 'image' ? <div className="image-preview-wrap">{fileLoading && <div className="editor-loading"><Loader2 className="tree-spinner" size={18}/>正在打开图片...</div>}{previewUrl ? <img className="image-preview" src={previewUrl} alt={selected?.name || '图片预览'} onError={()=>setMessage('图片加载失败，可能文件过大、格式不支持或权限不足。')}/> : <Empty text="请选择图片文件。"/>}</div> : <div className="monaco-wrap fullscreen-monaco">{fileLoading && <div className="editor-loading"><Loader2 className="tree-spinner" size={18}/>正在打开文件...</div>}<Editor theme="vs-dark" language={language(selected?.path)} value={content} onMount={editor=>{editorRef.current=editor}} onChange={v=>setContent(v || '')} options={{fontSize:14,minimap:{enabled:false},wordWrap:'on',automaticLayout:true,scrollBeyondLastLine:false}}/></div>}</section>
       </div>
     </div>
-    {confirmDelete && <div className="confirm-backdrop" style={{zIndex:(zIndex || 80) + 1}}><div className="confirm-dialog"><h3>确认删除文件</h3><p>{selected?.path}</p><div className="confirm-actions"><button className="secondary" onClick={()=>setConfirmDelete(false)}>取消</button><button className="danger" onClick={deleteFile}><Trash2 size={15}/>删除</button></div></div></div>}
+    {confirmDelete && <ConfirmDialog zIndex={(zIndex || 80) + 1} title="删除文件" message="确认删除这个远程文件？" detail={selected?.path} confirmText="删除文件" onCancel={()=>setConfirmDelete(false)} onConfirm={deleteFile}/>}
   </>
 }
 

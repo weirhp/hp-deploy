@@ -5,6 +5,8 @@ import hashlib
 import io
 
 import paramiko
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
 
 
 def parse_private_key(private_key: str, passphrase: str | None = None) -> paramiko.PKey:
@@ -29,10 +31,21 @@ def public_key_from_private(private_key: str, passphrase: str | None = None) -> 
     return public_key, fingerprint
 
 
-def generate_key_pair(bits: int = 2048) -> tuple[str, str, str]:
+def generate_key_pair(key_type: str = "ed25519", bits: int = 2048) -> tuple[str, str, str]:
+    key_type = key_type.lower()
     out = io.StringIO()
-    key = paramiko.RSAKey.generate(bits)
-    key.write_private_key(out)
-    private_key = out.getvalue()
+    if key_type == "rsa":
+        key = paramiko.RSAKey.generate(bits)
+        key.write_private_key(out)
+        private_key = out.getvalue()
+    elif key_type == "ed25519":
+        key = ed25519.Ed25519PrivateKey.generate()
+        private_key = key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.OpenSSH,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("utf-8")
+    else:
+        raise ValueError("Unsupported key type")
     public_key, fingerprint = public_key_from_private(private_key)
     return private_key, public_key, fingerprint

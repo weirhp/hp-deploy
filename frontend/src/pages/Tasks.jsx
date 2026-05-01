@@ -2,9 +2,10 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Boxes, ClipboardList, FileText, Folder, FolderOpen, History, Loader2, Minimize2, Play, Plus, RefreshCw, Search, Server, Settings, Trash2, X } from 'lucide-react'
 import { API_BASE, api, getToken, wsUrl } from '../api'
 import { useAsync } from '../hooks/useAsync'
-import { Empty, Field, Modal, Page, Picker, SelectBox, Tabs, FullInlineLoader } from '../components/ui'
+import { ConfirmDialog, Empty, Field, Modal, Page, Picker, SelectBox, Tabs, FullInlineLoader } from '../components/ui'
+import { isTouchNavigation } from '../utils/responsive'
 
-const emptyTask = { name:'', description:'', script:'#!/usr/bin/env bash\nset -e\n', work_dir:'', timeout_sec:600, host_ids:[], task_group_ids:[], notification_config_ids:[], params:[], log_paths:[] }
+const emptyTask = { name:'', description:'', script:'#!/usr/bin/env bash\nset -e\n', work_dir:'', timeout_sec:600, history_keep_count:200, host_ids:[], task_group_ids:[], notification_config_ids:[], params:[], log_paths:[] }
 const dynamicParamPresets = [
   ['{{now}}', '当前时间（2026-04-30 21:30:00）'],
   ['{{date}}', '当前日期（2026-04-30）'],
@@ -21,6 +22,7 @@ export function Tasks({ user, onOpenTaskLogs, onOpenTaskHistory }) {
   const admin = user.role === 'admin'
   const [rows, setRows] = useState([]), [hosts, setHosts] = useState([]), [groups, setGroups] = useState([]), [notifications, setNotifications] = useState([])
   const [q, setQ] = useState(''), [editor, setEditor] = useState(null), [runner, setRunner] = useState(null)
+  const [deleting, setDeleting] = useState(null)
   const [page, setPage] = useState(1), [total, setTotal] = useState(0), [groupId, setGroupId] = useState('')
   const pageSize = 10
   const { loading, error, run } = useAsync(async () => {
@@ -42,9 +44,15 @@ export function Tasks({ user, onOpenTaskLogs, onOpenTaskHistory }) {
     if (page !== 1) setPage(1)
     else run()
   }
+  async function deleteTask(task) {
+    await api(`/tasks/${task.id}`, {method:'DELETE'})
+    setDeleting(null)
+    run()
+  }
   return <Page title="任务中心" desc="查看、执行和维护部署任务。普通用户只能查看与执行授权任务。" actions={admin && <button onClick={() => setEditor({...emptyTask})}><Plus size={16}/>新增任务</button>}>
-    <div className="card"><div className="card-body"><div className="task-filters"><div className="searchbar"><Search size={18} className="muted"/><input placeholder="搜索任务名称或描述..." value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') search()}}/><button className="secondary" onClick={search}><Search size={16}/>搜索</button></div>{admin && <div className="group-filter"><SelectBox value={groupId} onChange={v=>{setGroupId(v); setPage(1)}} placeholder="全部分组" items={[{value:'', label:'全部分组'}, ...groups.map(g=>({value:g.id, label:g.name}))]}/></div>}<button className="secondary" onClick={run}><RefreshCw size={16}/>刷新</button></div>{error && <div className="error">{error}</div>}{loading ? <FullInlineLoader/> : rows.length ? <><TaskTable rows={rows} admin={admin} onRun={setRunner} onEdit={setEditor} onLogs={onOpenTaskLogs} onHistory={onOpenTaskHistory} onCopy={t=>setEditor(copyTaskDraft(t))} onChanged={run}/><div className="pagination"><span className="muted small">共 {total} 条，第 {page} / {pages} 页</span><div className="actions"><button className="secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>上一页</button><button className="secondary" disabled={page>=pages} onClick={()=>setPage(page+1)}>下一页</button></div></div></> : <Empty text="暂无任务，点击右上角新增任务。"/>}</div></div>
-    {editor && <TaskEditor task={editor} admin={admin} hosts={hosts} groups={groups} notifications={notifications} onClose={() => { setEditor(null); run() }}/>} {runner && <RunModal task={runner} onClose={() => { setRunner(null); run() }}/>}
+    <div className="card"><div className="card-body"><div className="task-filters"><div className="searchbar"><Search size={18} className="muted"/><input placeholder="搜索任务名称或描述..." value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') search()}}/><button className="secondary" onClick={search}><Search size={16}/>搜索</button></div>{admin && <div className="group-filter"><SelectBox value={groupId} onChange={v=>{setGroupId(v); setPage(1)}} placeholder="全部分组" items={[{value:'', label:'全部分组'}, ...groups.map(g=>({value:g.id, label:g.name}))]}/></div>}<button className="secondary" onClick={run}><RefreshCw size={16}/>刷新</button></div>{error && <div className="error">{error}</div>}{loading ? <FullInlineLoader/> : rows.length ? <><TaskTable rows={rows} admin={admin} onRun={setRunner} onEdit={setEditor} onLogs={onOpenTaskLogs} onHistory={onOpenTaskHistory} onCopy={t=>setEditor(copyTaskDraft(t))} onDelete={setDeleting}/><div className="pagination"><span className="muted small">共 {total} 条，第 {page} / {pages} 页</span><div className="actions"><button className="secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>上一页</button><button className="secondary" disabled={page>=pages} onClick={()=>setPage(page+1)}>下一页</button></div></div></> : <Empty text="暂无任务，点击右上角新增任务。"/>}</div></div>
+    {editor && <TaskEditor task={editor} admin={admin} hosts={hosts} groups={groups} notifications={notifications} tasks={rows} onClose={() => { setEditor(null); run() }}/>} {runner && <RunModal task={runner} onClose={() => { setRunner(null); run() }}/>}
+    {deleting && <ConfirmDialog title="删除任务" message={`确认删除任务「${deleting.name}」？`} detail="删除后将无法再执行该任务，相关配置和日志目录绑定也会被移除。" confirmText="删除任务" onCancel={()=>setDeleting(null)} onConfirm={()=>deleteTask(deleting)}/>}
   </Page>
 }
 
@@ -57,17 +65,18 @@ function copyTaskDraft(task) {
   return {...task, id: undefined, name: `${task.name} - Copy`, host_ids: task.hosts?.map(h=>h.id) || [], task_group_ids: task.task_groups?.map(g=>g.id) || [], notification_config_ids: task.notification_configs?.map(n=>n.id) || [], log_paths: (task.log_paths || []).map(({id, ...x}) => x), params: (task.params || []).map(({id, ...x}) => ({...x, options:x.options || [], options_text:(x.options || []).join('\n')}))}
 }
 
-function TaskTable({ rows, admin, onRun, onEdit, onLogs, onHistory, onCopy, onChanged }) {
-  return <div className="table-wrap"><table><thead><tr><th>任务</th><th>分组</th><th>目标主机</th><th>参数</th><th>操作</th></tr></thead><tbody>{rows.map(t => <tr key={t.id}>
+function TaskTable({ rows, admin, onRun, onEdit, onLogs, onHistory, onCopy, onDelete }) {
+  return <div className="table-wrap"><table><thead><tr><th>任务</th><th>分组</th><th>目标主机</th><th>最后执行</th><th>参数</th><th>操作</th></tr></thead><tbody>{rows.map(t => <tr key={t.id}>
     <td><strong>{t.name}</strong><div className="muted small">{t.description || '无描述'}</div></td>
     <td>{t.task_groups?.map(g => <span className="pill" key={g.id}>{g.name}</span>)}</td>
     <td>{t.hosts?.map(h => <span className="pill" key={h.id}>{h.name}</span>)}</td>
+    <td>{t.last_execution ? <><span className={`badge ${t.last_execution.status==='success'?'success':t.last_execution.status==='failed'?'danger':'warning'}`}>{t.last_execution.status}</span><div className="muted small">#{t.last_execution.id}</div></> : <span className="muted small">暂无</span>}</td>
     <td><span className="badge">{t.params?.length || 0} 个</span></td>
-    <td><div className="actions">{t.active_execution ? <><button className="secondary" disabled><Loader2 size={15}/>{t.active_execution.status === 'queued' ? '排队中' : '执行中'}</button><button className="success" onClick={() => onHistory(t, t.active_execution.id)}><History size={15}/>控制台</button></> : <button className="success" onClick={() => onRun(t)}><Play size={15}/>执行</button>}<button className="secondary" onClick={() => onHistory(t)}><History size={15}/>执行历史</button><button className="ghost" onClick={() => onLogs(t)}>日志</button><button className="ghost" onClick={() => onEdit(t)}><Settings size={15}/>{admin ? '配置' : '查看'}</button>{admin && <button className="ghost" onClick={()=>onCopy(t)}>复制</button>}{admin && <button className="danger" onClick={async()=>{if(confirm(`确认删除任务 ${t.name}？`)){await api(`/tasks/${t.id}`,{method:'DELETE'}); onChanged()}}}><Trash2 size={14}/>删除</button>}</div></td>
+    <td><div className="actions">{t.active_execution ? <><button className="secondary" disabled><Loader2 size={15}/>{t.active_execution.status === 'queued' ? '排队中' : '执行中'}</button><button className="success" onClick={() => onHistory(t, t.active_execution.id)}><History size={15}/>控制台</button></> : <button className="success" onClick={() => onRun(t)}><Play size={15}/>执行</button>}<button className="secondary" onClick={() => onHistory(t)}><History size={15}/>执行历史</button><button className="ghost" onClick={() => onLogs(t)}>日志</button><button className="ghost" onClick={() => onEdit(t)}><Settings size={15}/>{admin ? '配置' : '查看'}</button>{admin && <button className="ghost" onClick={()=>onCopy(t)}>复制</button>}{admin && <button className="danger" onClick={()=>onDelete(t)}><Trash2 size={14}/>删除</button>}</div></td>
   </tr>)}</tbody></table></div>
 }
 
-function TaskEditor({ task, admin, hosts, groups, notifications, onClose }) {
+function TaskEditor({ task, admin, hosts, groups, notifications, tasks, onClose }) {
   const [tab, setTab] = useState('base')
   const [form, setForm] = useState(() => ({...emptyTask, ...task, host_ids: task.hosts?.map(h=>h.id) || task.host_ids || [], task_group_ids: task.task_groups?.map(g=>g.id) || task.task_group_ids || [], notification_config_ids: task.notification_configs?.map(n=>n.id) || task.notification_config_ids || [], log_paths: task.log_paths || [], params: (task.params || []).map(p => ({...p, options:p.options || [], options_text:(p.options || []).join('\n')})) }))
   const { loading, error, run, setError } = useAsync(async () => {
@@ -90,16 +99,16 @@ function TaskEditor({ task, admin, hosts, groups, notifications, onClose }) {
   }
   return <Modal title={form.id ? `任务配置：${form.name}` : '新增部署任务'} onClose={onClose} footer={<><button className="secondary" onClick={onClose}>取消</button>{admin && <button disabled={loading} onClick={run}>{loading ? <Loader2 size={15}/> : null}保存任务</button>}</>}>
     <Tabs value={tab} onChange={setTab} items={[['base','基础信息'], ['target','主机与分组'], ['params','执行参数'], ['logs','日志目录'], ['notify','结果通知']]}/>{error && <div className="error">{error}</div>}
-    {tab === 'base' && <div className="grid two"><div><Field label="任务名称"><input disabled={!admin} value={form.name} onChange={e=>set('name', e.target.value)} placeholder="如：发布订单服务"/></Field><Field label="任务描述"><textarea disabled={!admin} value={form.description || ''} onChange={e=>set('description', e.target.value)} placeholder="说明用途、风险、回滚方式等"/></Field><div className="form-row"><Field label="工作目录"><input disabled={!admin} value={form.work_dir || ''} onChange={e=>set('work_dir', e.target.value)} placeholder="$HOME"/></Field><Field label="超时秒数"><input disabled={!admin} type="number" value={form.timeout_sec} onChange={e=>set('timeout_sec', +e.target.value)}/></Field></div></div><Field label="执行脚本"><textarea style={{minHeight:330, fontFamily:'ui-monospace, Consolas, monospace'}} disabled={!admin} value={form.script} onChange={e=>set('script', e.target.value)}/></Field></div>}
+    {tab === 'base' && <div className="grid two"><div><Field label="任务名称（全局唯一）"><input disabled={!admin} value={form.name} onChange={e=>set('name', e.target.value)} placeholder="如：发布订单服务"/></Field><Field label="任务描述"><textarea disabled={!admin} value={form.description || ''} onChange={e=>set('description', e.target.value)} placeholder="说明用途、风险、回滚方式等"/></Field><div className="form-row"><Field label="工作目录"><input disabled={!admin} value={form.work_dir || ''} onChange={e=>set('work_dir', e.target.value)} placeholder="$HOME"/></Field><Field label="超时秒数"><input disabled={!admin} type="number" value={form.timeout_sec} onChange={e=>set('timeout_sec', +e.target.value)}/></Field></div><Field label="保留历史记录数量"><input disabled={!admin} type="number" min="0" value={form.history_keep_count ?? 200} onChange={e=>set('history_keep_count', +e.target.value)}/></Field></div><Field label="执行脚本"><textarea style={{minHeight:330, fontFamily:'ui-monospace, Consolas, monospace'}} disabled={!admin} value={form.script} onChange={e=>set('script', e.target.value)}/></Field></div>}
     {tab === 'target' && <div className="grid two"><div><h3 className="card-title">目标主机</h3><div className="muted small" style={{marginBottom:10}}>每个任务选择一个默认执行目标。</div><SelectBox disabled={!admin} value={form.host_ids[0] || ''} onChange={setTargetHost} placeholder="请选择目标主机" items={hosts.map(h=>({value:h.id, label:`${h.name} (${h.username}@${h.address})`}))}/></div><div className="choice-panel"><Picker title="任务分组" items={groups} selected={form.task_group_ids} disabled={!admin} onChange={ids=>set('task_group_ids', ids)}/></div></div>}
-    {tab === 'params' && <ParamsEditor disabled={!admin} params={form.params} onChange={v=>set('params', v)}/>} {tab === 'logs' && <LogPathEditor disabled={!admin} hosts={hosts} selectedHostId={form.host_ids[0] || null} value={form.log_paths} onChange={v=>set('log_paths', v)}/>} 
+    {tab === 'params' && <ParamsEditor disabled={!admin} params={form.params} tasks={tasks} onChange={v=>set('params', v)}/>} {tab === 'logs' && <LogPathEditor disabled={!admin} hosts={hosts} selectedHostId={form.host_ids[0] || null} value={form.log_paths} onChange={v=>set('log_paths', v)}/>} 
     {tab === 'notify' && <div className="choice-panel"><Picker title="任务执行结果通知" items={notifications} selected={form.notification_config_ids} disabled={!admin} onChange={ids=>set('notification_config_ids', ids)}/>{notifications.length === 0 && <div className="muted small">暂无通知配置，可先到通知管理中新增钉钉机器人。</div>}</div>}
   </Modal>
 }
 
-function ParamsEditor({ params, onChange, disabled }) {
+function ParamsEditor({ params, onChange, disabled, tasks }) {
   function upd(i, patch){ const a=[...params]; a[i]={...a[i], ...patch}; onChange(a) }
-  return <div><div className="toolbar"><div><h3 className="card-title">任务参数</h3><div className="muted small">默认值支持动态模板，如 {'{{now}}'}、{'{{date}}'}、{'{{uuid}}'}。</div></div>{!disabled && <button className="secondary" onClick={()=>onChange([...params,{key:'VERSION',label:'版本号',type:'text',required:false,default_value:'',options:[],options_text:'',multiple:false,sort_order:params.length}])}><Plus size={15}/>添加参数</button>}</div>{params.length === 0 && <Empty text="当前任务没有参数。"/>}{params.map((p,i)=><div className="param-card compact-param" key={i}><div className="param-index">{i + 1}</div><div className="param-fields"><div className="grid three"><Field label="变量名"><input disabled={disabled} value={p.key} onChange={e=>upd(i,{key:e.target.value})}/></Field><Field label="显示名"><input disabled={disabled} value={p.label} onChange={e=>upd(i,{label:e.target.value})}/></Field><div className="field"><label>类型</label><SelectBox disabled={disabled} value={p.type} onChange={v=>upd(i,{type:v})} items={[{value:'text', label:'文本输入'}, {value:'select', label:'下拉选择'}]}/></div></div><div className="form-row"><Field label="默认值 / 动态模板"><input disabled={disabled} value={p.default_value || ''} placeholder="{{now}}" onChange={e=>upd(i,{default_value:e.target.value})}/></Field><div className="field"><label>常用动态值</label><SelectBox disabled={disabled} value="" placeholder="选择后填入默认值" onChange={v=>v&&upd(i,{default_value:v})} items={dynamicParamPresets.map(([value,label])=>({value,label}))}/></div></div>{p.type === 'select' && <div className="form-row"><Field label="选项（一行一个）"><textarea disabled={disabled} className="compact-textarea" value={p.options_text ?? (p.options||[]).join('\n')} onChange={e=>upd(i,{options_text:e.target.value, options:parseOptionLines(e.target.value)})}/></Field><label className="checkbox-pill param-check"><input disabled={disabled} type="checkbox" checked={p.multiple} onChange={e=>upd(i,{multiple:e.target.checked})}/>允许多选</label></div>}<div className="actions"><label className="checkbox-pill"><input disabled={disabled} type="checkbox" checked={p.required} onChange={e=>upd(i,{required:e.target.checked})}/>必填</label>{!disabled && <button className="danger" onClick={()=>onChange(params.filter((_,x)=>x!==i))}><Trash2 size={14}/>删除</button>}</div></div></div>)}</div>
+  return <div><div className="toolbar"><div><h3 className="card-title">任务参数</h3><div className="muted small">默认值支持动态模板；执行 ID 参数会在执行时从来源任务历史中选择。</div></div>{!disabled && <button className="secondary" onClick={()=>onChange([...params,{key:'VERSION',label:'版本号',type:'text',source_task_id:null,required:false,default_value:'',options:[],options_text:'',multiple:false,sort_order:params.length}])}><Plus size={15}/>添加参数</button>}</div>{params.length === 0 && <Empty text="当前任务没有参数。"/>}{params.map((p,i)=><div className="param-card compact-param" key={i}><div className="param-index">{i + 1}</div><div className="param-fields"><div className="grid three"><Field label="变量名"><input disabled={disabled} value={p.key} onChange={e=>upd(i,{key:e.target.value})}/></Field><Field label="显示名"><input disabled={disabled} value={p.label} onChange={e=>upd(i,{label:e.target.value})}/></Field><div className="field"><label>类型</label><SelectBox disabled={disabled} value={p.type} onChange={v=>upd(i,{type:v, multiple:false})} items={[{value:'text', label:'文本输入'}, {value:'select', label:'下拉选择'}, {value:'execution_id', label:'任务执行ID'}]}/></div></div><div className="form-row"><Field label="默认值 / 动态模板"><input disabled={disabled} value={p.default_value || ''} placeholder="{{now}}" onChange={e=>upd(i,{default_value:e.target.value})}/></Field><div className="field"><label>{p.type === 'execution_id' ? '来源任务' : '常用动态值'}</label>{p.type === 'execution_id' ? <SelectBox disabled={disabled} value={p.source_task_id || ''} placeholder="选择来源任务" onChange={v=>upd(i,{source_task_id:v ? +v : null})} items={(tasks || []).map(t=>({value:t.id, label:`${t.id} - ${t.name}`}))}/> : <SelectBox disabled={disabled} value="" placeholder="选择后填入默认值" onChange={v=>v&&upd(i,{default_value:v})} items={dynamicParamPresets.map(([value,label])=>({value,label}))}/>}</div></div>{p.type === 'select' && <div className="form-row"><Field label="选项（一行一个）"><textarea disabled={disabled} className="compact-textarea" value={p.options_text ?? (p.options||[]).join('\n')} onChange={e=>upd(i,{options_text:e.target.value, options:parseOptionLines(e.target.value)})}/></Field><label className="checkbox-pill param-check"><input disabled={disabled} type="checkbox" checked={p.multiple} onChange={e=>upd(i,{multiple:e.target.checked})}/>允许多选</label></div>}<div className="actions"><label className="checkbox-pill"><input disabled={disabled} type="checkbox" checked={p.required} onChange={e=>upd(i,{required:e.target.checked})}/>必填</label>{!disabled && <button className="danger" onClick={()=>onChange(params.filter((_,x)=>x!==i))}><Trash2 size={14}/>删除</button>}</div></div></div>)}</div>
 }
 
 function parseOptionLines(text) {
@@ -110,7 +119,7 @@ function taskPayload(form) {
   const targetHostId = form.host_ids?.[0] || null
   return {
     ...form,
-    log_paths: (form.log_paths || []).map(lp => ({...lp, host_id: targetHostId})),
+    log_paths: (form.log_paths || []).map(lp => ({...lp, host_id: lp.host_id || targetHostId})),
     params: (form.params || []).map(({options_text, ...param}) => ({
       ...param,
       options: param.type === 'select' ? parseOptionLines(options_text ?? (param.options || []).join('\n')) : [],
@@ -122,8 +131,7 @@ function LogPathEditor({ value, onChange, hosts, selectedHostId, disabled }) {
   function upd(i, patch){ const a=[...value]; a[i]={...a[i], ...patch}; onChange(a) }
   const selectedHost = hosts.find(h => h.id === selectedHostId)
   function addRow(){ if (!selectedHostId) return; onChange([...value,{path:'/var/log',alias:`应用日志 ${value.length + 1}`,host_id:selectedHostId}]) }
-  const hostName = lp => lp.host?.name || hosts.find(h => h.id === lp.host_id)?.name || selectedHost?.name || '未选择主机'
-  return <div><div className="toolbar compact-toolbar"><div><h3 className="card-title">业务日志目录</h3><div className="muted small">日志目录会绑定到当前目标主机：{selectedHost?.name || value[0]?.host?.name || '请先选择目标主机'}。</div></div>{!disabled && <button className="secondary" disabled={!selectedHostId} onClick={addRow}><Plus size={15}/>添加目录</button>}</div>{value.length === 0 ? <Empty text="尚未配置日志目录。"/> : <div className="table-wrap log-path-table"><table><thead><tr><th>序号</th><th>别名</th><th>远程绝对路径</th><th>绑定主机</th><th>操作</th></tr></thead><tbody>{value.map((lp,i)=><tr key={i}><td>{i + 1}</td><td><input disabled={disabled} value={lp.alias || ''} onChange={e=>upd(i,{alias:e.target.value})}/></td><td><input disabled={disabled} value={lp.path} onChange={e=>upd(i,{path:e.target.value})}/></td><td><span className={`badge ${lp.host_id || selectedHostId ? '' : 'danger'}`}>{hostName(lp)}</span></td><td>{!disabled && <button className="danger" onClick={()=>onChange(value.filter((_,x)=>x!==i))}><Trash2 size={14}/>删除</button>}</td></tr>)}</tbody></table></div>}</div>
+  return <div><div className="toolbar compact-toolbar"><div><h3 className="card-title">业务日志目录</h3><div className="muted small">新增目录默认绑定脚本目标主机：{selectedHost?.name || value[0]?.host?.name || '请先选择目标主机'}，也可以按行修改。</div></div>{!disabled && <button className="secondary" disabled={!selectedHostId} onClick={addRow}><Plus size={15}/>添加目录</button>}</div>{value.length === 0 ? <Empty text="尚未配置日志目录。"/> : <div className="table-wrap log-path-table"><table><thead><tr><th>序号</th><th>别名</th><th>远程绝对路径</th><th>绑定主机</th><th>操作</th></tr></thead><tbody>{value.map((lp,i)=><tr key={i}><td>{i + 1}</td><td><input disabled={disabled} value={lp.alias || ''} onChange={e=>upd(i,{alias:e.target.value})}/></td><td><input disabled={disabled} value={lp.path} onChange={e=>upd(i,{path:e.target.value})}/></td><td><SelectBox disabled={disabled} value={lp.host_id || selectedHostId || ''} onChange={v=>upd(i,{host_id:v ? +v : null})} placeholder="绑定主机" items={hosts.map(h=>({value:h.id, label:h.name}))}/></td><td>{!disabled && <button className="danger" onClick={()=>onChange(value.filter((_,x)=>x!==i))}><Trash2 size={14}/>删除</button>}</td></tr>)}</tbody></table></div>}</div>
 }
 
 function RunModal({ task, onClose }) {
@@ -152,9 +160,23 @@ function RunModal({ task, onClose }) {
   }
   return <Modal title={`执行任务：${task.name}`} onClose={onClose} footer={<><span className={`badge ${status==='success'?'success':status==='running'||status==='queued'?'warning':status==='failed'?'danger':''}`}>状态：{status}</span><button className="secondary" onClick={onClose}>关闭</button>{!eid && <button className="success" disabled={starting} onClick={run}>{starting ? <Loader2 size={15}/> : <Play size={15}/>}开始执行</button>}</>}>
     {error && <div className="error">{error}</div>}
-    {!eid && <div className="run-param-list">{(task.params||[]).length ? task.params.map(p=><div className="run-param" key={p.key}><Field label={`${p.label}${p.required?' *':''}`}>{p.type === 'select' && !p.multiple ? <SelectBox value={vals[p.key] || ''} onChange={v=>setVals({...vals,[p.key]:v})} placeholder="请选择" items={(p.options||[]).map(o=>({value:o,label:o}))}/> : p.type === 'select' ? <div className="checkbox-list">{(p.options||[]).map(o=><label className="checkbox-pill" key={o}><input type="checkbox" checked={(vals[p.key] || []).includes(o)} onChange={e=>{const prev=vals[p.key] || []; setVals({...vals,[p.key]: e.target.checked ? [...prev,o] : prev.filter(x=>x!==o)})}}/>{o}</label>)}</div> : <input value={vals[p.key] || ''} placeholder={p.default_value || ''} onChange={e=>setVals({...vals,[p.key]:e.target.value})}/>}</Field></div>) : <div className="notice">该任务没有参数，点击开始执行即可。</div>}</div>}
+    {!eid && <div className="run-param-list">{(task.params||[]).length ? task.params.map(p=><div className="run-param" key={p.key}><Field label={`${p.label}${p.required?' *':''}`}>{p.type === 'execution_id' ? <ExecutionIdParamInput param={p} value={vals[p.key] || ''} onChange={v=>setVals({...vals,[p.key]:v})}/> : p.type === 'select' && !p.multiple ? <SelectBox value={vals[p.key] || ''} onChange={v=>setVals({...vals,[p.key]:v})} placeholder="请选择" items={(p.options||[]).map(o=>({value:o,label:o}))}/> : p.type === 'select' ? <div className="checkbox-list">{(p.options||[]).map(o=><label className="checkbox-pill" key={o}><input type="checkbox" checked={(vals[p.key] || []).includes(o)} onChange={e=>{const prev=vals[p.key] || []; setVals({...vals,[p.key]: e.target.checked ? [...prev,o] : prev.filter(x=>x!==o)})}}/>{o}</label>)}</div> : <input value={vals[p.key] || ''} placeholder={p.default_value || ''} onChange={e=>setVals({...vals,[p.key]:e.target.value})}/>}</Field></div>) : <div className="notice">该任务没有参数，点击开始执行即可。</div>}</div>}
     <div ref={consoleRef} className="console">{out || '控制台输出将在这里实时显示...'}</div>
   </Modal>
+}
+
+function ExecutionIdParamInput({ param, value, onChange }) {
+  const [items, setItems] = useState([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!param.source_task_id) return
+    api(`/tasks/${param.source_task_id}/executions?page=1&page_size=50`)
+      .then(r => setItems((r.items || []).map(x => ({value:x.id, label:`#${x.id} ${x.status} ${x.started_at || ''}`}))))
+      .catch(e => setError(e.message || String(e)))
+  }, [param.source_task_id])
+  if (!param.source_task_id) return <input value={value} placeholder="未配置来源任务，手动输入执行ID" onChange={e=>onChange(e.target.value)}/>
+  if (error) return <input value={value} placeholder={`读取来源任务失败：${error}`} onChange={e=>onChange(e.target.value)}/>
+  return <SelectBox value={value} onChange={onChange} placeholder="选择执行ID" items={items}/>
 }
 
 function resolveClientDynamicValue(value) {
@@ -296,7 +318,10 @@ export function TaskLogsWindow({ task, admin, minimized, zIndex, onClose, onMini
     await loadDir(item.path)
   }
   async function openItem(item) {
-    if (item.type === 'dir') return
+    if (item.type === 'dir') {
+      if (isTouchNavigation()) await toggleDir(item)
+      return
+    }
     setSelected(item); setTailing(false); setMessage(''); setFileLoading(true)
     if (item.size > 1024 * 1024) { setPreview(''); setMessage('文件较大，建议下载查看、指定行范围查看，或使用动态跟随。'); setFileLoading(false); return }
     try { setPreview(await api(`/tasks/${task.id}/log-paths/${activeLp.id}/preview?file=${encodeURIComponent(item.path)}&lines=300`)) }
@@ -322,7 +347,7 @@ export function TaskLogsWindow({ task, admin, minimized, zIndex, onClose, onMini
     const rows = itemsByPath[path] || []
     return <div className="tree-list">{rows.map(item => {
       const dirOpen = item.type === 'dir' && itemsByPath[item.path] && !collapsedPaths.has(item.path)
-      return <div key={item.path}><button className={`tree-item ${selected?.path===item.path?'active':''}`} onClick={()=>openItem(item)} onDoubleClick={()=>item.type==='dir'&&toggleDir(item)}><span className="tree-name">{item.type === 'dir' ? (dirOpen ? <FolderOpen size={15}/> : <Folder size={15}/>) : <FileText size={15}/>}<span>{item.name}</span>{dirLoadingPath===item.path && <Loader2 className="tree-spinner" size={13}/>}</span><span className="muted small">{item.type === 'file' ? `${item.size} bytes` : ''}</span></button>{dirOpen && <div className="tree-child">{renderTree(item.path)}</div>}</div>
+      return <div key={item.path}><button className={`tree-item ${selected?.path===item.path?'active':''}`} onClick={()=>openItem(item)} onDoubleClick={()=>item.type==='dir'&&!isTouchNavigation()&&toggleDir(item)}><span className="tree-name">{item.type === 'dir' ? (dirOpen ? <FolderOpen size={15}/> : <Folder size={15}/>) : <FileText size={15}/>}<span>{item.name}</span>{dirLoadingPath===item.path && <Loader2 className="tree-spinner" size={13}/>}</span><span className="muted small">{item.type === 'file' ? `${item.size} bytes` : ''}</span></button>{dirOpen && <div className="tree-child">{renderTree(item.path)}</div>}</div>
     })}</div>
   }
   return <div className={`fullscreen-window ${minimized?'minimized':''}`} style={{zIndex}}>
@@ -331,6 +356,6 @@ export function TaskLogsWindow({ task, admin, minimized, zIndex, onClose, onMini
       <aside className="log-tree"><div className="field"><label>日志目录</label><SelectBox value={activeLp?.id || ''} onChange={v=>setActiveLp(task.log_paths.find(lp=>lp.id===+v))} items={task.log_paths.map(lp=>({value:lp.id, label:lp.alias || lp.path}))}/></div>{renderTree('.')}</aside>
       <section className="log-viewer fullscreen-log-viewer"><div className="toolbar"><div><strong>{selected?.path || '请选择日志文件'}</strong><div className="muted small">{fileLoading ? '正在打开文件...' : message || (tailing ? '动态跟踪中' : '小文件默认预览最近 300 行')}</div></div><div className="actions">{selected && <><button className="secondary" disabled={fileLoading} onClick={previewRange}>{fileLoading ? <Loader2 size={15}/> : null}按行查看</button><button className="ghost" disabled={fileLoading} onClick={()=>{followBottomRef.current=true; setPreview(''); setTailing(true)}}>跟踪</button><button className="ghost" disabled={fileLoading} onClick={downloadLog}>下载</button>{admin && <div className="file-menu-wrap" ref={logMenuRef}><button className="icon-btn ghost" title="日志设置" disabled={fileLoading} onClick={()=>setLogMenuOpen(v=>!v)}><Settings size={15}/></button>{logMenuOpen && <div className="file-menu"><button className="ghost danger-text" disabled={!selected} onClick={()=>{setConfirmLogAction('clear'); setLogMenuOpen(false)}}>清空日志</button><button className="ghost danger-text" disabled={!selected} onClick={()=>{setConfirmLogAction('delete'); setLogMenuOpen(false)}}><Trash2 size={15}/>删除日志</button></div>}</div>}</>}</div></div><div className="form-row"><Field label="开始行"><input type="number" value={range.start} onChange={e=>setRange({...range,start:+e.target.value})}/></Field><Field label="结束行"><input type="number" value={range.end} onChange={e=>setRange({...range,end:+e.target.value})}/></Field></div><pre ref={logConsoleRef} onScroll={updateFollowBottom} className="console fullscreen-console">{fileLoading ? '正在加载日志内容...' : preview || '选择左侧文件查看日志内容。'}</pre></section>
     </div>}
-    {confirmLogAction && <div className="confirm-backdrop" style={{zIndex:(zIndex || 80) + 1}}><div className="confirm-dialog"><h3>{confirmLogAction === 'clear' ? '确认清空日志' : '确认删除日志'}</h3><p>{selected?.path}</p><div className="confirm-actions"><button className="secondary" onClick={()=>setConfirmLogAction(null)}>取消</button><button className="danger" onClick={confirmLogAction === 'clear' ? clearLog : deleteLog}>{confirmLogAction === 'clear' ? '清空' : <><Trash2 size={15}/>删除</>}</button></div></div></div>}
+    {confirmLogAction && <ConfirmDialog zIndex={(zIndex || 80) + 1} title={confirmLogAction === 'clear' ? '清空日志' : '删除日志'} message={confirmLogAction === 'clear' ? '确认清空这个日志文件？' : '确认删除这个日志文件？'} detail={selected?.path} confirmText={confirmLogAction === 'clear' ? '清空日志' : '删除日志'} onCancel={()=>setConfirmLogAction(null)} onConfirm={confirmLogAction === 'clear' ? clearLog : deleteLog}/>}
   </div>
 }

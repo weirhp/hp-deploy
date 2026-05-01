@@ -3,7 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import * as Checkbox from '@radix-ui/react-checkbox'
 import * as Select from '@radix-ui/react-select'
-import { Check, ChevronDown, LayoutDashboard, Loader2, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, LayoutDashboard, Loader2, X } from 'lucide-react'
 
 export function Page({ title, desc, actions, children }) {
   return <section className="page">
@@ -30,6 +30,38 @@ export function Modal({ title, children, footer, onClose, small=false }) {
         <Dialog.Description className="sr-only">{title}</Dialog.Description>
         <div className="modal-body">{children}</div>
         {footer&&<div className="modal-foot">{footer}</div>}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
+}
+
+export function ConfirmDialog({
+  title = '确认操作',
+  message,
+  detail,
+  confirmText = '确认',
+  cancelText = '取消',
+  danger = true,
+  zIndex,
+  onConfirm,
+  onCancel,
+}) {
+  return <Dialog.Root open onOpenChange={(open)=>{ if(!open) onCancel?.() }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="confirm-backdrop radix-overlay" style={zIndex ? {zIndex} : undefined}/>
+      <Dialog.Content className="confirm-dialog radix-dialog" style={zIndex ? {zIndex: zIndex + 1} : undefined}>
+        <div className={`confirm-icon ${danger ? 'danger' : ''}`}><AlertTriangle size={20}/></div>
+        <Dialog.Title asChild><h3>{title}</h3></Dialog.Title>
+        <Dialog.Description asChild>
+          <div className="confirm-copy">
+            {message && <p>{message}</p>}
+            {detail && <pre>{detail}</pre>}
+          </div>
+        </Dialog.Description>
+        <div className="confirm-actions">
+          <Dialog.Close asChild><button className="secondary" onClick={onCancel}>{cancelText}</button></Dialog.Close>
+          <button className={danger ? 'danger' : ''} onClick={onConfirm}>{confirmText}</button>
+        </div>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>

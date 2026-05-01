@@ -3,7 +3,8 @@ from __future__ import annotations
 import os
 import stat
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,6 +25,19 @@ class HostFileSaveIn(BaseModel):
 
 
 MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024
+MAX_IMAGE_PREVIEW_BYTES = 20 * 1024 * 1024
+IMAGE_CONTENT_TYPES = {
+    ".apng": "image/apng",
+    ".avif": "image/avif",
+    ".bmp": "image/bmp",
+    ".gif": "image/gif",
+    ".ico": "image/x-icon",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".webp": "image/webp",
+}
 
 
 def _get_host_or_404(db: Session, host_id: int) -> Host:
@@ -40,6 +54,10 @@ def _normalize_remote_path(path: str) -> str:
     if not normalized.startswith("/"):
         normalized = "/" + normalized
     return normalized
+
+
+def _image_content_type(path: str) -> str | None:
+    return IMAGE_CONTENT_TYPES.get(os.path.splitext(path.lower())[1])
 
 
 @router.get("", response_model=list[HostOut])
@@ -171,6 +189,32 @@ def read_host_file(host_id: int, path: str, _: User = Depends(require_admin), db
             sftp.close()
 
 
+@router.get("/{host_id}/files/image")
+def preview_host_image(host_id: int, path: str, _: User = Depends(require_admin), db: Session = Depends(get_db)) -> Response:
+    host = _get_host_or_404(db, host_id)
+    remote_file = _normalize_remote_path(path)
+    content_type = _image_content_type(remote_file)
+    if not content_type:
+        raise HTTPException(status_code=400, detail="Unsupported image type")
+    with ssh_client(host) as client:
+        sftp = client.open_sftp()
+        try:
+            attr = sftp.stat(remote_file)
+            if stat.S_ISDIR(attr.st_mode):
+                raise HTTPException(status_code=400, detail="Cannot preview directory")
+            if attr.st_size > MAX_IMAGE_PREVIEW_BYTES:
+                raise HTTPException(status_code=400, detail="Image too large to preview online")
+            with sftp.file(remote_file, "rb") as f:
+                data = f.read()
+            return Response(
+                content=data,
+                media_type=content_type,
+                headers={"Cache-Control": "no-store", "Content-Disposition": "inline"},
+            )
+        finally:
+            sftp.close()
+
+
 @router.put("/{host_id}/files/write")
 def write_host_file(host_id: int, path: str, payload: HostFileSaveIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)) -> dict[str, bool]:
     host = _get_host_or_404(db, host_id)
@@ -188,6 +232,54 @@ def write_host_file(host_id: int, path: str, payload: HostFileSaveIn, admin: Use
     audit(db, admin, "write_host_file", "hosts", {"host_id": host_id, "path": remote_file})
     db.commit()
     return {"ok": True}
+
+
+@router.post("/{host_id}/files/upload")
+def upload_host_files(
+    host_id: int,
+    path: str,
+    files: list[UploadFile] = File(...),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    host = _get_host_or_404(db, host_id)
+    remote_dir = _normalize_remote_path(path)
+    if not files:
+        raise HTTPException(status_code=400, detail="No files uploaded")
+
+    uploaded: list[dict] = []
+    with ssh_client(host) as client:
+        sftp = client.open_sftp()
+        try:
+            try:
+                attr = sftp.stat(remote_dir)
+            except OSError as exc:
+                raise HTTPException(status_code=404, detail="Target directory not found") from exc
+            if not stat.S_ISDIR(attr.st_mode):
+                raise HTTPException(status_code=400, detail="Target path is not a directory")
+
+            for upload in files:
+                filename = os.path.basename((upload.filename or "").replace("\\", "/"))
+                if not filename or filename in {".", ".."} or "\x00" in filename:
+                    raise HTTPException(status_code=400, detail="Invalid upload filename")
+                remote_file = (remote_dir.rstrip("/") + "/" + filename) if remote_dir != "/" else "/" + filename
+                size = 0
+                upload.file.seek(0)
+                with sftp.file(remote_file, "wb") as target:
+                    while True:
+                        chunk = upload.file.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        target.write(chunk)
+                uploaded.append({"name": filename, "path": remote_file, "size": size})
+        finally:
+            sftp.close()
+            for upload in files:
+                upload.file.close()
+    audit(db, admin, "upload_host_files", "hosts", {"host_id": host_id, "path": remote_dir, "count": len(uploaded)})
+    db.commit()
+    return {"ok": True, "files": uploaded}
 
 
 @router.delete("/{host_id}/files")
