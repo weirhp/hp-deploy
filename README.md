@@ -148,4 +148,4 @@ PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 NPM_REGISTRY=https://registry.npmmirror.com
 ```
 
-如果服务器已有公司内部镜像仓库，直接把 `PYTHON_BASE_IMAGE`、`NODE_BASE_IMAGE`、`NGINX_BASE_IMAGE` 改成内部镜像地址即可。Linux 部署脚本默认启用 BuildKit，以便复用 pip/npm 构建缓存。
+如果服务器已有公司内部镜像仓库，直接把 `PYTHON_BASE_IMAGE`、`NODE_BASE_IMAGE`、`NGINX_BASE_IMAGE` 改成内部镜像地址即可。Dockerfile 未依赖 `docker/dockerfile` 外部语法镜像，避免国内环境构建时额外访问 Docker Hub。

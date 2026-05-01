@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 ARG PYTHON_BASE_IMAGE=python:3.12-slim
 FROM ${PYTHON_BASE_IMAGE}
 
@@ -12,8 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app/backend
 
 COPY requirements.txt .
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -i "${PIP_INDEX_URL}" --retries 5 -r requirements.txt
+RUN pip install -i "${PIP_INDEX_URL}" --retries 5 -r requirements.txt
 
 COPY . .
 RUN chmod +x /app/backend/docker-entrypoint.sh
