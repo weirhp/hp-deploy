@@ -20,6 +20,7 @@ services:
       HP_DEPLOY_CORS_ORIGINS: '${HP_DEPLOY_CORS_ORIGINS:-["http://localhost:8080","http://127.0.0.1:8080"]}'
       HP_DEPLOY_RUN_MIGRATIONS_ON_STARTUP: "${HP_DEPLOY_RUN_MIGRATIONS_ON_STARTUP:-true}"
     volumes:
+      - "/usr/share/zoneinfo/${TZ:-Asia/Shanghai}:/etc/localtime:ro"
       - ./data:/app/data
     ports:
       - "${BACKEND_PORT:-8000}:8000"
@@ -40,5 +41,7 @@ services:
       BACKEND_URL: "http://backend:8000"
       API_BASE: "${FRONTEND_API_BASE:-/api}"
       WS_BASE: "${FRONTEND_WS_BASE:-auto}"
+    volumes:
+      - "/usr/share/zoneinfo/${TZ:-Asia/Shanghai}:/etc/localtime:ro"
     ports:
       - "${FRONTEND_PORT:-8080}:80"

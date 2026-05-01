@@ -136,7 +136,7 @@ Compose 默认暴露：
 
 前端容器会在启动时生成 `config.js`，可通过 `.env.production` 中的 `FRONTEND_API_BASE` 和 `FRONTEND_WS_BASE` 调整运行时 API / WebSocket 地址。
 
-容器默认使用上海时区：`.env.production` 中的 `TZ=Asia/Shanghai` 会传入后端和前端容器。更新时区配置或 Dockerfile 后需要重新构建镜像。
+容器默认使用上海时区：`.env.production` 中的 `TZ=Asia/Shanghai` 会传入后端和前端容器，`docker-compose.yml` 会把宿主机的 `/usr/share/zoneinfo/Asia/Shanghai` 挂载为容器内的 `/etc/localtime`，不需要在镜像构建时安装 `tzdata`。
 
 ### 国内环境构建
 

@@ -12,12 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app/backend
 
 COPY requirements.txt .
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends tzdata && \
-    ln -snf /usr/share/zoneinfo/${TZ} /etc/localtime && \
-    echo ${TZ} > /etc/timezone && \
-    rm -rf /var/lib/apt/lists/* && \
-    pip install -i "${PIP_INDEX_URL}" --retries 5 -r requirements.txt
+RUN pip install -i "${PIP_INDEX_URL}" --retries 5 -r requirements.txt
 
 COPY . .
 RUN chmod +x /app/backend/docker-entrypoint.sh
