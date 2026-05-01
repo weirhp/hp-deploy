@@ -179,13 +179,17 @@ export function TerminalWindow({ host, minimized, zIndex, onClose, onMinimize })
 }
 
 function ShellVirtualKeyboard({ disabled, onSend }) {
+  const [open, setOpen] = useState(false)
   const keys = [
     ['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl+C', '\x03'], ['Ctrl+D', '\x04'],
     ['Home', '\x1b[H'], ['End', '\x1b[F'], ['PgUp', '\x1b[5~'], ['PgDn', '\x1b[6~'],
     ['←', '\x1b[D'], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['→', '\x1b[C'],
     ['Backspace', '\x7f'], ['Enter', '\r'], ['/', '/'], ['~', '~'],
   ]
-  return <div className="mobile-shell-keys" aria-label="Shell 虚拟功能键">
-    {keys.map(([label, value]) => <button key={label} className="secondary shell-key" disabled={disabled} onPointerDown={e=>e.preventDefault()} onClick={()=>onSend(value)}>{label}</button>)}
+  return <div className={`mobile-shell-keys ${open ? 'open' : ''}`} aria-label="Shell 虚拟功能键">
+    <button className="shell-key-toggle" type="button" onClick={()=>setOpen(v=>!v)}>{open ? '收起' : '功能键'}</button>
+    {open && <div className="shell-key-panel">
+      {keys.map(([label, value]) => <button key={label} className="secondary shell-key" disabled={disabled} onPointerDown={e=>e.preventDefault()} onClick={()=>onSend(value)}>{label}</button>)}
+    </div>}
   </div>
 }

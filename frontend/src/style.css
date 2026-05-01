@@ -407,14 +407,38 @@ tr.active-row td { background: var(--primary-soft); }
 .terminal-fullscreen-wrap { flex: 1; min-height: 0; margin: 14px; padding: 8px; background: #000; border: 1px solid #111827; border-radius: 10px; overflow: hidden; }
 .mobile-shell-keys {
   display: none;
+  position: fixed;
+  right: 12px;
+  bottom: 70px;
+  z-index: 95;
+  align-items: flex-end;
   gap: 6px;
-  padding: 8px 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+  pointer-events: none;
 }
-.mobile-shell-keys::-webkit-scrollbar { display: none; }
+.shell-key-toggle {
+  pointer-events: auto;
+  min-height: 38px;
+  padding: 8px 12px;
+  border-color: #c7d2fe;
+  background: var(--primary-2);
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+.shell-key-panel {
+  pointer-events: auto;
+  position: absolute;
+  right: 0;
+  bottom: 46px;
+  width: min(360px, calc(100vw - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
 .shell-key {
   flex: 0 0 auto;
   min-width: 46px;
@@ -879,7 +903,7 @@ tr.active-row td { background: var(--primary-soft); }
   .console { padding: 10px; font-size: 12px; line-height: 1.5; }
   .fullscreen-console, .monaco-wrap, .image-preview-wrap { min-height: 360px; }
   .terminal-fullscreen-wrap { min-height: 400px; margin: 10px; }
-  .mobile-shell-keys { padding: 8px 10px; }
+  .mobile-shell-keys { right: 10px; bottom: 68px; }
   .shell-key { min-width: 44px; }
   .mini-taskbar { padding: 6px 8px; }
   .taskbar-item { max-width: 220px; }
