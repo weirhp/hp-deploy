@@ -3,7 +3,7 @@ import { Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { api } from '../api'
 import { ConfirmDialog, Empty, Field, Modal, Page, Picker, SelectBox } from '../components/ui'
 
-export function Users(){
+export function Users({ currentUser }){
   const emptyUser = {username:'',password:'',role:'user',is_active:true,task_group_ids:[]}
   const [rows,setRows]=useState([]),[groups,setGroups]=useState([]),[q,setQ]=useState(''),[form,setForm]=useState(emptyUser),[creating,setCreating]=useState(false),[editing,setEditing]=useState(null),[resetting,setResetting]=useState(null)
   const [error,setError]=useState(''), [saving,setSaving]=useState(false), [deleting,setDeleting]=useState(null)
@@ -31,7 +31,7 @@ export function Users(){
     <div className="card"><div className="card-body">
       <div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索用户名或角色..."/><button className="secondary" onClick={load}><RefreshCw size={15}/>刷新</button></div>
       {error && <div className="error" style={{marginBottom:12}}>{error}</div>}
-      {filtered.length ? <UserTable rows={filtered} onEdit={u=>setEditing(toUserForm(u))} onReset={setResetting} onDelete={setDeleting}/> : <Empty text="暂无用户，点击右上角新增用户。"/>}
+      {filtered.length ? <UserTable rows={filtered} currentUser={currentUser} onEdit={u=>setEditing(toUserForm(u))} onReset={setResetting} onDelete={setDeleting}/> : <Empty text="暂无用户，点击右上角新增用户。"/>}
     </div></div>
     {creating && <UserCreateModal form={form} setForm={setForm} groups={groups} saving={saving} error={error} onSave={add} onClose={()=>{setCreating(false); setError('')}}/>} 
     {editing && <UserEditModal form={editing} setForm={setEditing} groups={groups} saving={saving} error={error} onSave={()=>updateUser({role:editing.role,is_active:editing.is_active,task_group_ids:editing.task_group_ids})} onClose={()=>{setEditing(null); setError('')}}/>} 
@@ -42,8 +42,11 @@ export function Users(){
 
 function toUserForm(user){ return {...user, task_group_ids: user.task_groups?.map(g=>g.id) || []} }
 
-function UserTable({ rows, onEdit, onReset, onDelete }) {
-  return <div className="table-wrap"><table><thead><tr><th>ID</th><th>用户</th><th>角色</th><th>状态</th><th>任务分组</th><th>操作</th></tr></thead><tbody>{rows.map(u=><tr key={u.id}><td>{u.id}</td><td><strong>{u.username}</strong></td><td><span className="badge">{u.role}</span></td><td>{u.is_active ? <span className="badge success">启用</span> : <span className="badge danger">禁用</span>}</td><td>{u.task_groups?.map(g=><span className="pill" key={g.id}>{g.name}</span>)}</td><td><div className="actions"><button className="secondary" onClick={()=>onEdit(u)}>编辑</button><button className="ghost" onClick={()=>onReset(u)}>重置密码</button><button className="danger" onClick={()=>onDelete(u)}><Trash2 size={14}/>删除</button></div></td></tr>)}</tbody></table></div>
+function UserTable({ rows, currentUser, onEdit, onReset, onDelete }) {
+  return <div className="table-wrap"><table><thead><tr><th>ID</th><th>用户</th><th>角色</th><th>状态</th><th>任务分组</th><th>操作</th></tr></thead><tbody>{rows.map(u=>{
+    const isSelf = currentUser?.id === u.id
+    return <tr key={u.id}><td>{u.id}</td><td><strong>{u.username}</strong>{isSelf && <span className="pill">当前用户</span>}</td><td><span className="badge">{u.role}</span></td><td>{u.is_active ? <span className="badge success">启用</span> : <span className="badge danger">禁用</span>}</td><td>{u.task_groups?.map(g=><span className="pill" key={g.id}>{g.name}</span>)}</td><td><div className="actions"><button className="secondary" onClick={()=>onEdit(u)}>编辑</button><button className="ghost" onClick={()=>onReset(u)}>重置密码</button><button className="danger" disabled={isSelf} title={isSelf ? '不可以删除当前登录用户' : '删除用户'} onClick={()=>!isSelf && onDelete(u)}><Trash2 size={14}/>删除</button></div></td></tr>
+  })}</tbody></table></div>
 }
 
 function UserCreateModal({ form, setForm, groups, saving, error, onSave, onClose }) {

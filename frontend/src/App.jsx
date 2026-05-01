@@ -164,7 +164,7 @@ export function App() {
         {page === 'ssh-keys' && <SshKeys/>}
         {page === 'notifications' && <Notifications/>}
         {page === 'api-keys' && <ApiKeys/>}
-        {page === 'users' && <Users/>}
+        {page === 'users' && <Users currentUser={user}/>}
         {page === 'groups' && <Groups/>}
         {page === 'audit' && <Audit/>}
         {page === 'settings' && <SystemSettings/>}

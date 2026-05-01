@@ -100,7 +100,7 @@ def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if user.id == admin.id:
-        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+        raise HTTPException(status_code=400, detail="不可以删除当前登录用户")
     if user.role == "admin":
         admin_count = db.scalar(select(func.count()).select_from(User).where(User.role == "admin", User.is_active == True))
         if admin_count <= 1:
