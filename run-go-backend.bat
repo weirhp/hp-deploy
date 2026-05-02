@@ -7,7 +7,7 @@ if "%GO_ADDR%"=="" set GO_ADDR=:8000
 
 set HP_DEPLOY_GO_ADDR=%GO_ADDR%
 if "%HP_DEPLOY_GO_DATA_DIR%"=="" set HP_DEPLOY_GO_DATA_DIR=%CD%\data
-if "%HP_DEPLOY_GO_DATABASE_PATH%"=="" set HP_DEPLOY_GO_DATABASE_PATH=%CD%\data\hp-deploy-go.sqlite3
+if "%HP_DEPLOY_GO_DATABASE_PATH%"=="" set HP_DEPLOY_GO_DATABASE_PATH=%CD%\data\hp-deploy.sqlite3
 if "%HP_DEPLOY_EXEC_LOG_DIR%"=="" set HP_DEPLOY_EXEC_LOG_DIR=%CD%\data\logs
 if "%HP_DEPLOY_SECRET_KEY_FILE%"=="" set HP_DEPLOY_SECRET_KEY_FILE=%CD%\data\secret.key
 if "%HP_DEPLOY_JWT_SECRET%"=="" set HP_DEPLOY_JWT_SECRET=dev-go-change-me
