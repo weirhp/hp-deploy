@@ -10,4 +10,4 @@ services:
     environment:
       HP_DEPLOY_GO_ADDR: ":8000"
       HP_DEPLOY_GO_DATA_DIR: "/app/data"
-      HP_DEPLOY_GO_DATABASE_PATH: "/app/data/hp-deploy-go.sqlite3"
+      HP_DEPLOY_GO_DATABASE_PATH: "/app/data/hp-deploy.sqlite3"
