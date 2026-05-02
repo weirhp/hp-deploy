@@ -58,6 +58,12 @@ func boolVal(v any, fallback bool) bool {
 		return x
 	case float64:
 		return x != 0
+	case int:
+		return x != 0
+	case int64:
+		return x != 0
+	case string:
+		return x == "1" || strings.EqualFold(x, "true") || strings.EqualFold(x, "yes")
 	}
 	return fallback
 }

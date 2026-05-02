@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -39,24 +41,22 @@ func (a *app) generateSSHKey(w http.ResponseWriter, r *http.Request, admin user)
 		Type        string  `json:"type"`
 		Description *string `json:"description"`
 	}
-	if !decodeJSON(w, r, &in) {
-		return
+	if r.Body != nil {
+		defer r.Body.Close()
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil && err != io.EOF {
+			writeError(w, 400, "Invalid JSON: "+err.Error())
+			return
+		}
 	}
-	privateKey, publicKey, fingerprint, err := generateKey(defaultStr(in.Type, "ed25519"))
+	keyType := defaultStr(r.URL.Query().Get("key_type"), in.Type)
+	keyType = defaultStr(keyType, "ed25519")
+	privateKey, publicKey, fingerprint, err := generateKey(keyType)
 	if err != nil {
 		writeError(w, 400, err.Error())
 		return
 	}
-	res, err := a.db.Exec(`INSERT INTO ssh_keys(name, private_key_enc, public_key, fingerprint, description) VALUES(?, ?, ?, ?, ?)`, in.Name, a.encryptSecret(privateKey), publicKey, fingerprint, in.Description)
-	if err != nil {
-		writeError(w, 409, err.Error())
-		return
-	}
-	id, _ := res.LastInsertId()
-	row := rowMap(a.db, `SELECT id, name, public_key, fingerprint, description, created_at FROM ssh_keys WHERE id=?`, []string{"id", "name", "public_key", "fingerprint", "description", "created_at"}, id)
-	row["private_key"] = privateKey
-	a.audit(&admin.ID, "create_ssh_key", "ssh_keys", map[string]any{"name": in.Name, "generated": true})
-	writeJSON(w, 200, row)
+	a.audit(&admin.ID, "generate_ssh_key", "ssh_keys", map[string]any{"type": keyType})
+	writeJSON(w, 200, map[string]any{"type": keyType, "private_key": privateKey, "public_key": publicKey, "fingerprint": fingerprint})
 }
 
 func (a *app) updateSSHKey(w http.ResponseWriter, r *http.Request, admin user) {
