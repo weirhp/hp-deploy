@@ -60,6 +60,22 @@ def _image_content_type(path: str) -> str | None:
     return IMAGE_CONTENT_TYPES.get(os.path.splitext(path.lower())[1])
 
 
+def _validate_bastion_settings(db: Session, host: Host) -> None:
+    if host.is_bastion and host.bastion_host_id:
+        raise HTTPException(status_code=400, detail="Bastion hosts cannot use another bastion")
+    if not host.bastion_host_id:
+        return
+    if host.id and host.bastion_host_id == host.id:
+        raise HTTPException(status_code=400, detail="Host cannot use itself as bastion")
+    bastion = db.get(Host, host.bastion_host_id)
+    if not bastion:
+        raise HTTPException(status_code=400, detail="Bastion host not found")
+    if not bastion.is_bastion:
+        raise HTTPException(status_code=400, detail="Selected host is not marked as bastion")
+    if bastion.bastion_host_id:
+        raise HTTPException(status_code=400, detail="Nested bastion hosts are not supported")
+
+
 @router.get("", response_model=list[HostOut])
 def list_hosts(_: User = Depends(require_admin), db: Session = Depends(get_db)) -> list[Host]:
     return list(db.scalars(select(Host).order_by(Host.id.desc())))
@@ -83,8 +99,11 @@ def create_host(payload: HostCreate, admin: User = Depends(require_admin), db: S
         credential_id=payload.credential_id if payload.auth_type == "key" else None,
         password_enc=encrypt_text(payload.password),
         private_key_enc=encrypt_text(payload.private_key),
+        is_bastion=payload.is_bastion,
+        bastion_host_id=None if payload.is_bastion else payload.bastion_host_id,
         description=payload.description,
     )
+    _validate_bastion_settings(db, host)
     db.add(host)
     audit(db, admin, "create_host", "hosts", {"name": host.name})
     db.commit()
@@ -97,11 +116,16 @@ def update_host(host_id: int, payload: HostUpdate, admin: User = Depends(require
     host = db.get(Host, host_id)
     if not host:
         raise HTTPException(status_code=404, detail="Host not found")
-    for field in ["name", "address", "port", "username", "auth_type", "description"]:
+    fields_set = payload.model_fields_set
+    for field in ["name", "address", "port", "username", "auth_type", "is_bastion", "description"]:
         value = getattr(payload, field)
         if value is not None:
             setattr(host, field, value)
-    if payload.credential_id is not None:
+    if "bastion_host_id" in fields_set:
+        host.bastion_host_id = payload.bastion_host_id
+    if host.is_bastion:
+        host.bastion_host_id = None
+    if "credential_id" in fields_set:
         if payload.credential_id and not db.get(SshKey, payload.credential_id):
             raise HTTPException(status_code=400, detail="SSH key not found")
         host.credential_id = payload.credential_id
@@ -113,6 +137,7 @@ def update_host(host_id: int, payload: HostUpdate, admin: User = Depends(require
         host.password_enc = encrypt_text(payload.password)
     if payload.private_key is not None:
         host.private_key_enc = encrypt_text(payload.private_key)
+    _validate_bastion_settings(db, host)
     audit(db, admin, "update_host", "hosts", {"host_id": host.id})
     db.commit()
     db.refresh(host)
@@ -126,6 +151,8 @@ def delete_host(host_id: int, admin: User = Depends(require_admin), db: Session 
         raise HTTPException(status_code=404, detail="Host not found")
     if db.scalar(select(TaskHost).where(TaskHost.host_id == host_id)):
         raise HTTPException(status_code=400, detail="Host is referenced by tasks")
+    if db.scalar(select(Host).where(Host.bastion_host_id == host_id)):
+        raise HTTPException(status_code=400, detail="Host is referenced as bastion")
     db.delete(host)
     audit(db, admin, "delete_host", "hosts", {"host_id": host_id})
     db.commit()

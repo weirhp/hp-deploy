@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -15,6 +16,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, detail string) {
 	writeJSON(w, status, map[string]any{"detail": detail})
+}
+
+func httpError(detail string) error {
+	return errors.New(detail)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {

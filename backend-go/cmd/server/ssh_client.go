@@ -19,15 +19,37 @@ type sshHost struct {
 	PrivateKey   string
 	Passphrase   string
 	CredentialID int
+	IsBastion    bool
+	Bastion      *sshHost
 }
 
 func (a *app) sshHost(id int) (sshHost, error) {
+	return a.sshHostWithDepth(id, 0)
+}
+
+func (a *app) sshHostWithDepth(id, depth int) (sshHost, error) {
 	var h sshHost
-	var credentialID *int
+	if depth > 1 {
+		return h, fmt.Errorf("nested bastion hosts are not supported")
+	}
+	var credentialID, bastionID *int
 	var password, privateKey *string
-	err := a.db.QueryRow(`SELECT id, name, address, port, username, auth_type, credential_id, password_enc, private_key_enc FROM hosts WHERE id=?`, id).Scan(&h.ID, &h.Name, &h.Address, &h.Port, &h.Username, &h.AuthType, &credentialID, &password, &privateKey)
+	err := a.db.QueryRow(`SELECT id, name, address, port, username, auth_type, credential_id, password_enc, private_key_enc, is_bastion, bastion_host_id FROM hosts WHERE id=?`, id).Scan(&h.ID, &h.Name, &h.Address, &h.Port, &h.Username, &h.AuthType, &credentialID, &password, &privateKey, &h.IsBastion, &bastionID)
 	if err != nil {
 		return h, err
+	}
+	if bastionID != nil {
+		if h.IsBastion {
+			return h, fmt.Errorf("bastion hosts cannot use another bastion")
+		}
+		bastion, err := a.sshHostWithDepth(*bastionID, depth+1)
+		if err != nil {
+			return h, err
+		}
+		if !bastion.IsBastion || bastion.Bastion != nil {
+			return h, fmt.Errorf("selected host is not an available bastion")
+		}
+		h.Bastion = &bastion
 	}
 	if credentialID != nil {
 		h.CredentialID = *credentialID
@@ -49,10 +71,10 @@ func (a *app) sshHost(id int) (sshHost, error) {
 	return h, nil
 }
 
-func (h sshHost) dial() (*ssh.Client, error) {
+func (h sshHost) dial() (*ssh.Client, func(), error) {
 	auth, err := h.authMethods()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cfg := &ssh.ClientConfig{
 		User:            h.Username,
@@ -61,7 +83,33 @@ func (h sshHost) dial() (*ssh.Client, error) {
 		Timeout:         12 * time.Second,
 	}
 	address := net.JoinHostPort(h.Address, fmt.Sprintf("%d", h.Port))
-	return ssh.Dial("tcp", address, cfg)
+	if h.Bastion == nil {
+		client, err := ssh.Dial("tcp", address, cfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		return client, func() { _ = client.Close() }, nil
+	}
+	bastionClient, bastionClose, err := h.Bastion.dial()
+	if err != nil {
+		return nil, nil, err
+	}
+	conn, err := bastionClient.Dial("tcp", address)
+	if err != nil {
+		bastionClose()
+		return nil, nil, err
+	}
+	targetConn, chans, reqs, err := ssh.NewClientConn(conn, address, cfg)
+	if err != nil {
+		_ = conn.Close()
+		bastionClose()
+		return nil, nil, err
+	}
+	client := ssh.NewClient(targetConn, chans, reqs)
+	return client, func() {
+		_ = client.Close()
+		bastionClose()
+	}, nil
 }
 
 func (h sshHost) authMethods() ([]ssh.AuthMethod, error) {

@@ -5,38 +5,51 @@ import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { API_BASE, api, getToken, wsUrl } from '../api'
 import { useAsync } from '../hooks/useAsync'
-import { ConfirmDialog, Empty, Field, Modal, Page, FullInlineLoader, SelectBox } from '../components/ui'
+import { CheckItem, ConfirmDialog, Empty, Field, Modal, Page, FullInlineLoader, SelectBox } from '../components/ui'
 import { isTouchNavigation } from '../utils/responsive'
 
 export function Hosts({ onOpenFiles, onOpenTerminal }) {
-  const emptyHost = {name:'',address:'',port:22,username:'',auth_type:'password',credential_id:'',password:'',private_key:'',description:''}
-  const [rows,setRows]=useState([]), [keys,setKeys]=useState([]), [q,setQ]=useState(''), [form,setForm]=useState(emptyHost), [creating,setCreating]=useState(false), [message,setMessage]=useState('')
+  const emptyHost = {name:'',address:'',port:22,username:'',auth_type:'password',credential_id:'',password:'',private_key:'',is_bastion:false,bastion_host_id:'',description:''}
+  const [rows,setRows]=useState([]), [keys,setKeys]=useState([]), [q,setQ]=useState(''), [form,setForm]=useState(emptyHost), [creating,setCreating]=useState(false), [editing,setEditing]=useState(null), [message,setMessage]=useState('')
   const { loading, error, run } = useAsync(async()=>{setRows(await api('/hosts')); setKeys(await api('/ssh-keys'))})
   useEffect(() => { run() }, [])
   const filtered = rows.filter(h => !q || [h.name,h.address,h.username,h.description].some(v => (v || '').toLowerCase().includes(q.toLowerCase())))
-  async function add(){
+  async function saveHost(){
     if (form.auth_type === 'key' && !form.credential_id) { setMessage('请选择 SSH 密钥'); return }
-    const payload = {...form, credential_id: form.auth_type === 'key' && form.credential_id ? Number(form.credential_id) : null}
-    await api('/hosts',{method:'POST',body:JSON.stringify(payload)})
-    setForm(emptyHost); setCreating(false); run()
+    const payload = {
+      ...form,
+      credential_id: form.auth_type === 'key' && form.credential_id ? Number(form.credential_id) : null,
+      bastion_host_id: form.is_bastion || !form.bastion_host_id ? null : Number(form.bastion_host_id),
+    }
+    if (editing && !payload.password) delete payload.password
+    if (editing && !payload.private_key) delete payload.private_key
+    await api(editing ? `/hosts/${editing.id}` : '/hosts',{method:editing ? 'PUT' : 'POST',body:JSON.stringify(payload)})
+    setForm(emptyHost); setCreating(false); setEditing(null); run()
   }
   async function test(h){ setMessage(`正在测试 ${h.name}...`); const r=await api(`/hosts/${h.id}/test`,{method:'POST'}); setMessage(`${h.name}: ${r.ok ? '连接成功' : '连接失败'} ${r.stderr || r.stdout || ''}`) }
+  function startEdit(h){ setEditing(h); setForm({...emptyHost, ...h, credential_id:h.credential_id || '', bastion_host_id:h.bastion_host_id || '', password:'', private_key:''}) }
   return <Page title="主机管理" desc="搜索、管理 SSH 主机，打开 Web 终端并在线查看编辑系统文件。" actions={<button onClick={()=>setCreating(true)}><Plus size={15}/>新增主机</button>}>
     <div className="card"><div className="card-body">
       <div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索主机名称、地址、SSH 用户..."/><button className="secondary" onClick={run}><RefreshCw size={15}/>刷新</button></div>
       {message && <div className="notice" style={{marginBottom:12}}>{message}</div>}{error && <div className="error">{error}</div>}
-      {loading ? <FullInlineLoader/> : filtered.length ? <div className="table-wrap"><table><thead><tr><th>主机</th><th>地址</th><th>认证</th><th>操作</th></tr></thead><tbody>{filtered.map(h=><tr key={h.id}><td><strong>{h.name}</strong><div className="muted small">{h.description||'无描述'}</div></td><td>{h.username}@{h.address}:{h.port}</td><td><span className="badge">{h.auth_type === 'key' ? '密钥' : '密码'}</span>{h.credential && <div className="muted small">{h.credential.name}</div>}</td><td><div className="actions"><button className="secondary" onClick={()=>test(h)}><Activity size={15}/>测试</button><button onClick={()=>onOpenTerminal(h)}><TerminalSquare size={15}/>打开终端</button><button className="ghost" onClick={()=>onOpenFiles(h)}><FileCode2 size={15}/>系统文件</button></div></td></tr>)}</tbody></table></div> : <Empty text="暂无主机，点击右上角新增主机。"/>}
+      {loading ? <FullInlineLoader/> : filtered.length ? <div className="table-wrap"><table><thead><tr><th>主机</th><th>地址</th><th>认证</th><th>连接</th><th>操作</th></tr></thead><tbody>{filtered.map(h=><tr key={h.id}><td><strong>{h.name}</strong><div className="muted small">{h.description||'无描述'}</div></td><td>{h.username}@{h.address}:{h.port}</td><td><span className="badge">{h.auth_type === 'key' ? '密钥' : '密码'}</span>{h.credential && <div className="muted small">{h.credential.name}</div>}</td><td>{h.is_bastion ? <span className="badge success">堡垒机</span> : h.bastion_host ? <><span className="badge warning">经堡垒机</span><div className="muted small">{h.bastion_host.name}</div></> : <span className="muted small">直连</span>}</td><td><div className="actions"><button className="secondary" onClick={()=>test(h)}><Activity size={15}/>测试</button><button className="ghost" onClick={()=>startEdit(h)}><Settings size={15}/>编辑</button><button onClick={()=>onOpenTerminal(h)}><TerminalSquare size={15}/>打开终端</button><button className="ghost" onClick={()=>onOpenFiles(h)}><FileCode2 size={15}/>系统文件</button></div></td></tr>)}</tbody></table></div> : <Empty text="暂无主机，点击右上角新增主机。"/>}
     </div></div>
-    {creating && <HostCreateModal form={form} setForm={setForm} keys={keys} onSave={add} onClose={()=>setCreating(false)}/>}
+    {(creating || editing) && <HostEditModal form={form} setForm={setForm} keys={keys} hosts={rows} editing={Boolean(editing)} onSave={saveHost} onClose={()=>{setCreating(false); setEditing(null); setForm(emptyHost)}}/>}
   </Page>
 }
 
-function HostCreateModal({ form, setForm, keys, onSave, onClose }) {
-  return <Modal title="新增主机" onClose={onClose} footer={<><button className="secondary" onClick={onClose}>取消</button><button onClick={onSave}>保存主机</button></>} small>
+function HostEditModal({ form, setForm, keys, hosts, editing, onSave, onClose }) {
+  const bastionOptions = hosts.filter(h => h.is_bastion && h.id !== form.id && !h.bastion_host_id).map(h=>({value:h.id, label:`${h.name} (${h.username}@${h.address})`}))
+  return <Modal title={editing ? `编辑主机：${form.name}` : '新增主机'} onClose={onClose} footer={<><button className="secondary" onClick={onClose}>取消</button><button onClick={onSave}>保存主机</button></>} small>
     <div className="form-row"><Field label="主机名称"><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></Field><Field label="IP / 域名"><input value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></Field></div>
     <div className="form-row"><Field label="端口"><input type="number" value={form.port} onChange={e=>setForm({...form,port:+e.target.value})}/></Field><Field label="SSH 用户"><input value={form.username} onChange={e=>setForm({...form,username:e.target.value})}/></Field></div>
     <div className="field"><label>认证方式</label><SelectBox value={form.auth_type} onChange={v=>setForm({...form,auth_type:v})} items={[{value:'password', label:'密码'}, {value:'key', label:'密钥'}]}/></div>
-    {form.auth_type === 'password' ? <Field label="密码"><textarea value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></Field> : <div className="field"><label>SSH 密钥</label><SelectBox value={form.credential_id || ''} onChange={v=>setForm({...form,credential_id:v ? +v : ''})} placeholder="请选择密钥" items={keys.map(k=>({value:k.id, label:k.name}))}/></div>}
+    {form.auth_type === 'password' ? <Field label="密码"><textarea value={form.password} onChange={e=>setForm({...form,password:e.target.value})} placeholder={editing ? '留空表示不修改' : ''}/></Field> : <div className="field"><label>SSH 密钥</label><SelectBox value={form.credential_id || ''} onChange={v=>setForm({...form,credential_id:v ? +v : ''})} placeholder="请选择密钥" items={keys.map(k=>({value:k.id, label:k.name}))}/></div>}
+    <div className="choice-panel host-route-panel">
+      <CheckItem checked={Boolean(form.is_bastion)} onCheckedChange={checked=>setForm({...form,is_bastion:Boolean(checked),bastion_host_id:''})}>这台主机可作为堡垒机</CheckItem>
+      {!form.is_bastion && <div className="field"><label>通过堡垒机连接</label><SelectBox value={form.bastion_host_id || ''} onChange={v=>setForm({...form,bastion_host_id:v ? +v : ''})} placeholder="不使用堡垒机" items={bastionOptions}/></div>}
+      {form.is_bastion && <div className="muted small">堡垒机作为连接入口，第一版不支持再配置上级堡垒机。</div>}
+    </div>
     <Field label="描述"><textarea value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></Field>
   </Modal>
 }

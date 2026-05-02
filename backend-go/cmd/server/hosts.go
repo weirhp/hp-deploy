@@ -16,8 +16,17 @@ func (a *app) createHost(w http.ResponseWriter, r *http.Request, admin user) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	res, err := a.db.Exec(`INSERT INTO hosts(name, address, port, username, auth_type, credential_id, password_enc, private_key_enc, description) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		str(in["name"]), str(in["address"]), intVal(in["port"], 22), str(in["username"]), defaultStr(str(in["auth_type"]), "password"), nullableInt(in["credential_id"]), a.encryptSecret(str(in["password"])), a.encryptSecret(str(in["private_key"])), nullableStr(in["description"]))
+	isBastion := boolVal(in["is_bastion"], false)
+	bastionID := nullableInt(in["bastion_host_id"])
+	if isBastion {
+		bastionID = nil
+	}
+	if err := a.validateBastionSettings(0, isBastion, bastionID); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	res, err := a.db.Exec(`INSERT INTO hosts(name, address, port, username, auth_type, credential_id, password_enc, private_key_enc, is_bastion, bastion_host_id, description) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		str(in["name"]), str(in["address"]), intVal(in["port"], 22), str(in["username"]), defaultStr(str(in["auth_type"]), "password"), nullableInt(in["credential_id"]), a.encryptSecret(str(in["password"])), a.encryptSecret(str(in["private_key"])), isBastion, bastionID, nullableStr(in["description"]))
 	if err != nil {
 		writeError(w, 409, err.Error())
 		return
@@ -33,8 +42,32 @@ func (a *app) updateHost(w http.ResponseWriter, r *http.Request, admin user) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	_, _ = a.db.Exec(`UPDATE hosts SET name=COALESCE(?, name), address=COALESCE(?, address), port=COALESCE(?, port), username=COALESCE(?, username), auth_type=COALESCE(?, auth_type), credential_id=?, description=COALESCE(?, description), updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		nullableStr(in["name"]), nullableStr(in["address"]), nullableInt(in["port"]), nullableStr(in["username"]), nullableStr(in["auth_type"]), nullableInt(in["credential_id"]), nullableStr(in["description"]), id)
+	isBastion, bastionID := a.hostBastionSettings(id)
+	if _, ok := in["is_bastion"]; ok {
+		isBastion = boolVal(in["is_bastion"], false)
+	}
+	if _, ok := in["bastion_host_id"]; ok {
+		bastionID = nullableInt(in["bastion_host_id"])
+	}
+	if isBastion {
+		bastionID = nil
+	}
+	if err := a.validateBastionSettings(id, isBastion, bastionID); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	_, _ = a.db.Exec(`UPDATE hosts SET name=COALESCE(?, name), address=COALESCE(?, address), port=COALESCE(?, port), username=COALESCE(?, username), auth_type=COALESCE(?, auth_type), description=COALESCE(?, description), updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+		nullableStr(in["name"]), nullableStr(in["address"]), nullableInt(in["port"]), nullableStr(in["username"]), nullableStr(in["auth_type"]), nullableStr(in["description"]), id)
+	if _, ok := in["credential_id"]; ok {
+		_, _ = a.db.Exec(`UPDATE hosts SET credential_id=? WHERE id=?`, nullableInt(in["credential_id"]), id)
+	}
+	if _, ok := in["is_bastion"]; ok {
+		_, _ = a.db.Exec(`UPDATE hosts SET is_bastion=? WHERE id=?`, isBastion, id)
+	}
+	if _, ok := in["bastion_host_id"]; ok {
+		_, _ = a.db.Exec(`UPDATE hosts SET bastion_host_id=? WHERE id=?`, bastionID, id)
+	}
+	_, _ = a.db.Exec(`UPDATE hosts SET bastion_host_id=NULL WHERE id=? AND is_bastion=1`, id)
 	if v := str(in["password"]); v != "" {
 		_, _ = a.db.Exec(`UPDATE hosts SET password_enc=? WHERE id=?`, a.encryptSecret(v), id)
 	}
@@ -47,20 +80,61 @@ func (a *app) updateHost(w http.ResponseWriter, r *http.Request, admin user) {
 
 func (a *app) deleteHost(w http.ResponseWriter, r *http.Request, admin user) {
 	id := pathInt(r, "id")
+	var referenced int
+	_ = a.db.QueryRow(`SELECT COUNT(*) FROM hosts WHERE bastion_host_id=?`, id).Scan(&referenced)
+	if referenced > 0 {
+		writeError(w, 400, "Host is referenced as bastion")
+		return
+	}
 	_, _ = a.db.Exec(`DELETE FROM hosts WHERE id=?`, id)
 	a.audit(&admin.ID, "delete_host", "hosts", map[string]any{"host_id": id})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (a *app) hostOut(id int) map[string]any {
-	row := rowMap(a.db, `SELECT id, name, address, port, username, auth_type, credential_id, description FROM hosts WHERE id=?`, []string{"id", "name", "address", "port", "username", "auth_type", "credential_id", "description"}, id)
+	row := rowMap(a.db, `SELECT id, name, address, port, username, auth_type, credential_id, is_bastion, bastion_host_id, description FROM hosts WHERE id=?`, []string{"id", "name", "address", "port", "username", "auth_type", "credential_id", "is_bastion", "bastion_host_id", "description"}, id)
 	if row == nil {
 		return map[string]any{}
 	}
+	row["is_bastion"] = boolVal(row["is_bastion"], false)
 	if credID, ok := row["credential_id"].(int64); ok && credID > 0 {
 		row["credential"] = rowMap(a.db, `SELECT id, name, public_key, fingerprint, description, created_at FROM ssh_keys WHERE id=?`, []string{"id", "name", "public_key", "fingerprint", "description", "created_at"}, credID)
 	} else {
 		row["credential"] = nil
 	}
+	if bastionID, ok := row["bastion_host_id"].(int64); ok && bastionID > 0 {
+		bastion := rowMap(a.db, `SELECT id, name, address, port, username, is_bastion FROM hosts WHERE id=?`, []string{"id", "name", "address", "port", "username", "is_bastion"}, bastionID)
+		if bastion != nil {
+			bastion["is_bastion"] = boolVal(bastion["is_bastion"], false)
+		}
+		row["bastion_host"] = bastion
+	} else {
+		row["bastion_host"] = nil
+	}
 	return row
+}
+
+func (a *app) hostBastionSettings(id int) (bool, *int) {
+	var isBastion bool
+	var bastionID *int
+	_ = a.db.QueryRow(`SELECT is_bastion, bastion_host_id FROM hosts WHERE id=?`, id).Scan(&isBastion, &bastionID)
+	return isBastion, bastionID
+}
+
+func (a *app) validateBastionSettings(hostID int, isBastion bool, bastionID *int) error {
+	if isBastion && bastionID != nil {
+		return httpError("Bastion hosts cannot use another bastion")
+	}
+	if bastionID == nil {
+		return nil
+	}
+	if hostID > 0 && *bastionID == hostID {
+		return httpError("Host cannot use itself as bastion")
+	}
+	var count int
+	_ = a.db.QueryRow(`SELECT COUNT(*) FROM hosts WHERE id=? AND is_bastion=1 AND bastion_host_id IS NULL`, *bastionID).Scan(&count)
+	if count == 0 {
+		return httpError("Selected host is not an available bastion")
+	}
+	return nil
 }

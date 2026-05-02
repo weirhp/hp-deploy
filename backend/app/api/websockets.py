@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_ws_user
 from app.api.executions import ensure_execution_visible
-from app.api.logs import _ensure_log_path, _safe_join
+from app.api.logs import _ensure_log_path, _ensure_no_symlink, _safe_join
 from app.core.config import settings
 from app.db.models import Host
 from app.db.session import SessionLocal
@@ -54,6 +54,11 @@ async def tail_log_ws(websocket: WebSocket, task_id: int, lp_id: int):
         remote_file = _safe_join(lp.path, file)
         cmd = f"tail -F {shlex.quote(remote_file)}"
         with ssh_client(host) as client:
+            sftp = client.open_sftp()
+            try:
+                _ensure_no_symlink(sftp, lp.path, file)
+            finally:
+                sftp.close()
             _, stdout, stderr = client.exec_command(cmd, get_pty=True)
             ch = stdout.channel
             while True:

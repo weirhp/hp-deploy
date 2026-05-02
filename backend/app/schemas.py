@@ -173,6 +173,8 @@ class HostBase(BaseModel):
     username: str
     auth_type: Literal["password", "key"] = "password"
     credential_id: int | None = None
+    is_bastion: bool = False
+    bastion_host_id: int | None = None
     description: str | None = None
 
 
@@ -188,14 +190,29 @@ class HostUpdate(BaseModel):
     username: str | None = None
     auth_type: Literal["password", "key"] | None = None
     credential_id: int | None = None
+    is_bastion: bool | None = None
+    bastion_host_id: int | None = None
     password: str | None = None
     private_key: str | None = None
     description: str | None = None
 
 
+class HostLiteOut(BaseModel):
+    id: int
+    name: str
+    address: str
+    port: int
+    username: str
+    is_bastion: bool = False
+
+    class Config:
+        from_attributes = True
+
+
 class HostOut(HostBase):
     id: int
     credential: SshKeyOut | None = None
+    bastion_host: HostLiteOut | None = None
 
     class Config:
         from_attributes = True

@@ -88,10 +88,13 @@ class Host(Base, TimestampMixin):
     credential_id: Mapped[int | None] = mapped_column(ForeignKey("ssh_keys.id", ondelete="SET NULL"), nullable=True)
     password_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     private_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_bastion: Mapped[bool] = mapped_column(Boolean, default=False)
+    bastion_host_id: Mapped[int | None] = mapped_column(ForeignKey("hosts.id", ondelete="SET NULL"), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     tasks: Mapped[list[Task]] = relationship(secondary="task_host", back_populates="hosts", lazy="selectin")
     credential: Mapped[SshKey | None] = relationship(lazy="selectin")
+    bastion_host: Mapped[Host | None] = relationship(remote_side=[id], foreign_keys=[bastion_host_id], lazy="selectin")
 
 
 class SshKey(Base, TimestampMixin):

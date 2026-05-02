@@ -8,7 +8,7 @@ func (a *app) initSchema() error {
 		`CREATE TABLE IF NOT EXISTS task_groups (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
 		`CREATE TABLE IF NOT EXISTS user_task_group (user_id INTEGER NOT NULL, task_group_id INTEGER NOT NULL, PRIMARY KEY(user_id, task_group_id))`,
 		`CREATE TABLE IF NOT EXISTS ssh_keys (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, private_key_enc TEXT NOT NULL, passphrase_enc TEXT, public_key TEXT NOT NULL, fingerprint TEXT, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
-		`CREATE TABLE IF NOT EXISTS hosts (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, address TEXT NOT NULL, port INTEGER DEFAULT 22, username TEXT NOT NULL, auth_type TEXT DEFAULT 'password', credential_id INTEGER, password_enc TEXT, private_key_enc TEXT, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+		`CREATE TABLE IF NOT EXISTS hosts (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, address TEXT NOT NULL, port INTEGER DEFAULT 22, username TEXT NOT NULL, auth_type TEXT DEFAULT 'password', credential_id INTEGER, password_enc TEXT, private_key_enc TEXT, is_bastion BOOLEAN DEFAULT 0, bastion_host_id INTEGER, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
 		`CREATE TABLE IF NOT EXISTS notification_configs (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, provider TEXT DEFAULT 'dingding', hook_url_enc TEXT NOT NULL, secret_enc TEXT, is_active BOOLEAN DEFAULT 1, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
 		`CREATE TABLE IF NOT EXISTS api_keys (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, key_hash TEXT UNIQUE NOT NULL, key_prefix TEXT NOT NULL, is_active BOOLEAN DEFAULT 1, description TEXT, last_used_at DATETIME, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
 		`CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, description TEXT, script TEXT NOT NULL, work_dir TEXT, timeout_sec INTEGER DEFAULT 1800, run_mode TEXT DEFAULT 'parallel', history_keep_count INTEGER DEFAULT 200, created_by INTEGER, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
@@ -29,8 +29,44 @@ func (a *app) initSchema() error {
 			return err
 		}
 	}
+	if err := a.ensureHostBastionColumns(); err != nil {
+		return err
+	}
 	_, err := a.db.Exec(`INSERT OR IGNORE INTO system_settings(key, value) VALUES('max_concurrent_executions', '2')`)
 	return err
+}
+
+func (a *app) ensureHostBastionColumns() error {
+	if !a.columnExists("hosts", "is_bastion") {
+		if _, err := a.db.Exec(`ALTER TABLE hosts ADD COLUMN is_bastion BOOLEAN DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	if !a.columnExists("hosts", "bastion_host_id") {
+		if _, err := a.db.Exec(`ALTER TABLE hosts ADD COLUMN bastion_host_id INTEGER`); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *app) columnExists(table, column string) bool {
+	rows, err := a.db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &pk) == nil && name == column {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *app) bootstrapAdmin(username, password string) error {

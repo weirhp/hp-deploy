@@ -30,10 +30,36 @@ def _ensure_log_path(db: Session, task_id: int, lp_id: int, actor: User | ApiKey
 def _safe_join(base: str, name: str) -> str:
     normalized = os.path.normpath(name).replace("\\", "/")
     if normalized == ".":
-        return base.rstrip("/")
+        return base.rstrip("/") or "/"
     if normalized.startswith("../") or normalized == ".." or normalized.startswith("/"):
         raise HTTPException(status_code=400, detail="Invalid path")
     return base.rstrip("/") + "/" + normalized
+
+
+def _relative_parts(name: str) -> list[str]:
+    normalized = os.path.normpath(name).replace("\\", "/")
+    if normalized == ".":
+        return []
+    if normalized.startswith("../") or normalized == ".." or normalized.startswith("/"):
+        raise HTTPException(status_code=400, detail="Invalid path")
+    return [part for part in normalized.split("/") if part]
+
+
+def _join_remote(parent: str, child: str) -> str:
+    parent = parent.rstrip("/")
+    if parent in {"", "/"}:
+        return "/" + child
+    return parent + "/" + child
+
+
+def _ensure_no_symlink(sftp, base: str, name: str) -> None:
+    current = base.rstrip("/") or "/"
+    if stat.S_ISLNK(sftp.lstat(current).st_mode):
+        raise HTTPException(status_code=400, detail="Symlink log paths are not allowed")
+    for part in _relative_parts(name):
+        current = _join_remote(current, part)
+        if stat.S_ISLNK(sftp.lstat(current).st_mode):
+            raise HTTPException(status_code=400, detail="Symlink log paths are not allowed")
 
 
 def _host_for_log_path(lp: TaskLogPath):
@@ -51,11 +77,14 @@ def list_remote_logs(task_id: int, lp_id: int, path: str = Query(default="."), c
     with ssh_client(host) as client:
         sftp = client.open_sftp()
         try:
+            _ensure_no_symlink(sftp, lp.path, path)
             items = []
             for attr in sftp.listdir_attr(remote_dir):
+                is_symlink = stat.S_ISLNK(attr.st_mode)
                 is_dir = stat.S_ISDIR(attr.st_mode)
                 rel = attr.filename if path == "." else f"{path.rstrip('/')}/{attr.filename}"
-                items.append({"name": attr.filename, "path": rel, "size": attr.st_size, "mtime": attr.st_mtime, "type": "dir" if is_dir else "file"})
+                item_type = "symlink" if is_symlink else "dir" if is_dir else "file"
+                items.append({"name": attr.filename, "path": rel, "size": attr.st_size, "mtime": attr.st_mtime, "type": item_type})
             return items
         finally:
             sftp.close()
@@ -82,6 +111,11 @@ def preview_remote_log(
     else:
         cmd = f"tail -n {int(lines)} {shlex.quote(remote_file)}"
     with ssh_client(host) as client:
+        sftp = client.open_sftp()
+        try:
+            _ensure_no_symlink(sftp, lp.path, file)
+        finally:
+            sftp.close()
         _, stdout, stderr = client.exec_command(cmd, timeout=30)
         out = stdout.read().decode(errors="replace")
         err = stderr.read().decode(errors="replace")
@@ -98,6 +132,7 @@ def stat_remote_log(task_id: int, lp_id: int, file: str = Query(...), current_ac
     with ssh_client(host) as client:
         sftp = client.open_sftp()
         try:
+            _ensure_no_symlink(sftp, lp.path, file)
             attr = sftp.stat(remote_file)
             return {"size": attr.st_size, "mtime": attr.st_mtime, "type": "dir" if stat.S_ISDIR(attr.st_mode) else "file"}
         finally:
@@ -111,6 +146,11 @@ def clear_remote_log(task_id: int, lp_id: int, file: str = Query(...), admin: Us
     remote_file = _safe_join(lp.path, file)
     cmd = f": > {shlex.quote(remote_file)}"
     with ssh_client(host) as client:
+        sftp = client.open_sftp()
+        try:
+            _ensure_no_symlink(sftp, lp.path, file)
+        finally:
+            sftp.close()
         _, _, stderr = client.exec_command(cmd, timeout=30)
         err = stderr.read().decode(errors="replace")
         if err:
@@ -128,7 +168,8 @@ def delete_remote_log(task_id: int, lp_id: int, file: str = Query(...), admin: U
     with ssh_client(host) as client:
         sftp = client.open_sftp()
         try:
-            attr = sftp.stat(remote_file)
+            _ensure_no_symlink(sftp, lp.path, file)
+            attr = sftp.lstat(remote_file)
             if stat.S_ISDIR(attr.st_mode):
                 raise HTTPException(status_code=400, detail="Cannot delete directory")
             sftp.remove(remote_file)
@@ -149,6 +190,7 @@ def download_remote_log(task_id: int, lp_id: int, file: str, current_actor: User
         with ssh_client(host) as client:
             sftp = client.open_sftp()
             try:
+                _ensure_no_symlink(sftp, lp.path, file)
                 if sftp.stat(remote_file).st_size > settings.log_max_download_bytes:
                     raise RuntimeError("file too large")
                 with sftp.file(remote_file, "rb") as f:

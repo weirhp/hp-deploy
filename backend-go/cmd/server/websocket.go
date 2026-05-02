@@ -84,6 +84,16 @@ func (a *app) tailLogWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	sftpClient, closeFn, ok := a.openSFTP(w, lp.HostID)
+	if !ok {
+		return
+	}
+	if err := ensureNoLogSymlink(sftpClient, lp.Path, r.URL.Query().Get("file")); err != nil {
+		closeFn()
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	closeFn()
 	conn, err := wsUpgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -94,12 +104,12 @@ func (a *app) tailLogWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.WriteJSON(map[string]any{"type": "error", "message": err.Error()})
 		return
 	}
-	client, err := host.dial()
+	client, closeFn, err := host.dial()
 	if err != nil {
 		_ = conn.WriteJSON(map[string]any{"type": "error", "message": err.Error()})
 		return
 	}
-	defer client.Close()
+	defer closeFn()
 	session, err := client.NewSession()
 	if err != nil {
 		_ = conn.WriteJSON(map[string]any{"type": "error", "message": err.Error()})
@@ -170,12 +180,12 @@ func (a *app) terminalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
-	client, err := host.dial()
+	client, closeFn, err := host.dial()
 	if err != nil {
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(err.Error()))
 		return
 	}
-	defer client.Close()
+	defer closeFn()
 	session, err := client.NewSession()
 	if err != nil {
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(err.Error()))

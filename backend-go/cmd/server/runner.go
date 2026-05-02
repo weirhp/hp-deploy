@@ -124,11 +124,11 @@ func (a *app) executeRemote(hostID int, task taskRuntime, params map[string]any,
 	if err != nil {
 		return "", 1, err
 	}
-	client, err := host.dial()
+	client, closeFn, err := host.dial()
 	if err != nil {
 		return "", 1, err
 	}
-	defer client.Close()
+	defer closeFn()
 	session, err := client.NewSession()
 	if err != nil {
 		return "", 1, err

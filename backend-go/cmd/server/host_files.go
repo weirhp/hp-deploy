@@ -33,15 +33,15 @@ func (a *app) hostTest(w http.ResponseWriter, r *http.Request, admin user) {
 		writeError(w, 404, "Host not found")
 		return
 	}
-	client, err := h.dial()
+	_, closeFn, err := h.dial()
 	if err != nil {
 		a.audit(&admin.ID, "test_host", "hosts", map[string]any{"host_id": hostID, "ok": false})
 		writeJSON(w, 200, map[string]any{"ok": false, "stderr": err.Error()})
 		return
 	}
-	_ = client.Close()
+	closeFn()
 	a.audit(&admin.ID, "test_host", "hosts", map[string]any{"host_id": hostID, "ok": true})
-	writeJSON(w, 200, map[string]any{"ok": true, "stdout": "connected"})
+	writeJSON(w, 200, map[string]any{"ok": true, "stdout": "connected", "bastion": h.Bastion != nil})
 }
 
 func (a *app) listHostFiles(w http.ResponseWriter, r *http.Request, admin user) {
@@ -285,20 +285,20 @@ func (a *app) openSFTP(w http.ResponseWriter, hostID int) (*sftp.Client, func(),
 		writeError(w, 404, "Host not found")
 		return nil, nil, false
 	}
-	sshClient, err := h.dial()
+	sshClient, sshClose, err := h.dial()
 	if err != nil {
 		writeError(w, 400, err.Error())
 		return nil, nil, false
 	}
 	sftpClient, err := sftp.NewClient(sshClient)
 	if err != nil {
-		_ = sshClient.Close()
+		sshClose()
 		writeError(w, 400, err.Error())
 		return nil, nil, false
 	}
 	return sftpClient, func() {
 		_ = sftpClient.Close()
-		_ = sshClient.Close()
+		sshClose()
 	}, true
 }
 

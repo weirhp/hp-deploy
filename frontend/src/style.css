@@ -758,6 +758,11 @@ tr.active-row td { background: var(--primary-soft); }
   padding: 12px;
   background: var(--surface-2);
 }
+.host-route-panel {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
 .run-param-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
