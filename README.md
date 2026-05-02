@@ -32,6 +32,43 @@ run-frontend.bat
 
 前端地址：`http://localhost:5173`
 
+## Go 开发环境
+
+如果本机没有全局 Go，可以使用项目脚本把 Go SDK 下载到 `.tools/go`：
+
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\setup-go.ps1
+```
+
+Linux/macOS：
+
+```sh
+sh scripts/setup-go.sh
+```
+
+默认下载 Go 1.22.12。需要换版本时设置 `GO_VERSION`；需要走内部下载源时设置 `GO_DOWNLOAD_BASE_URL`。
+
+本地启动 Go 后端：
+
+```bat
+run-go-backend.bat
+```
+
+停止：
+
+```bat
+stop-go-backend.bat
+```
+
+Linux/macOS：
+
+```sh
+sh scripts/run-go-backend.sh
+sh scripts/stop-go-backend.sh
+```
+
+本地 Go 后端默认监听 `:8000`，数据库使用 `data/hp-deploy-go.sqlite3`，日志写入 `data/logs`。
+
 ## 默认账号
 
 - 用户名：`xadmin`
@@ -138,16 +175,41 @@ Compose 默认暴露：
 
 容器默认使用上海时区：`.env.production` 中的 `TZ=Asia/Shanghai` 会传入后端和前端容器，`docker-compose.yml` 会把宿主机的 `/usr/share/zoneinfo/Asia/Shanghai` 挂载为容器内的 `/etc/localtime`，不需要在镜像构建时安装 `tzdata`。
 
+### 切换 Go 后端
+
+项目包含实验性的 Go 后端实现，目录为 `backend-go/`。默认生产部署仍使用 Python 后端；如需切换 Go 后端，在 `.env.production` 中设置：
+
+```env
+HP_DEPLOY_BACKEND=go
+```
+
+然后重新启动：
+
+```sh
+sh scripts/linux-deploy.sh start production
+```
+
+或 Windows：
+
+```bat
+docker-start.bat production
+```
+
+部署脚本会自动叠加 `docker-compose.backend-go.yml`，服务名仍然是 `backend`，前端不需要修改访问地址。Go 后端默认使用 `/app/data/hp-deploy-go.sqlite3`，避免影响老的 Python 后端数据库。当前 Go 后端已覆盖登录、用户、任务、分组、密钥、通知、安全 Key、审计、概览、任务分页过滤、钉钉测试、SSH 连通性测试、远端文件管理、Web SSH 终端、远端业务日志浏览/tail、SSH 任务执行实时输出、执行队列、历史保留、执行通知、任务级权限控制、运行中取消和 Python Fernet 敏感字段兼容。
+
 ### 国内环境构建
 
 `.env.production.example` 已内置国内构建参数：
 
 ```env
-PYTHON_BASE_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/python:3.12-slim
-NODE_BASE_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/node:22-alpine
-NGINX_BASE_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/nginx:1.27-alpine
+PYTHON_BASE_IMAGE=docker.1ms.run/library/python:3.12-slim
+NODE_BASE_IMAGE=docker.1ms.run/library/node:22-alpine
+NGINX_BASE_IMAGE=docker.1ms.run/library/nginx:1.27-alpine
+GO_BASE_IMAGE=docker.1ms.run/library/golang:1.22-bookworm
+DEBIAN_BASE_IMAGE=docker.1ms.run/library/debian:bookworm-slim
 PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 NPM_REGISTRY=https://registry.npmmirror.com
+GOPROXY=https://goproxy.cn,direct
 ```
 
 如果服务器已有公司内部镜像仓库，直接把 `PYTHON_BASE_IMAGE`、`NODE_BASE_IMAGE`、`NGINX_BASE_IMAGE` 改成内部镜像地址即可。Dockerfile 未依赖 `docker/dockerfile` 外部语法镜像，避免国内环境构建时额外访问 Docker Hub。

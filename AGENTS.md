@@ -5,6 +5,7 @@
 ## 项目结构
 
 - `backend/`：FastAPI + SQLAlchemy + Alembic 后端。
+- `backend-go/`：Go 语言后端实现，当前用于逐步替换 Python 后端。
 - `frontend/`：React + Vite 前端。
 - `scripts/`：Linux/macOS 部署脚本和兼容脚本。
 - `data/`：运行时数据目录，包含 SQLite 数据库、密钥和日志，不要把运行数据提交到仓库。
@@ -41,6 +42,23 @@ cd backend
 alembic -c alembic.ini upgrade head
 ```
 
+## Go 后端约定
+
+- Go 后端位于 `backend-go/`，入口在 `backend-go/cmd/server/main.go`。
+- 当前 Go 后端优先保证接口路径和返回结构兼容前端；强交互能力可以逐步迁移。
+- 本地没有全局 Go 时，可以使用项目内 `.tools/go/bin/go.exe`。
+- 修改 Go 后端后运行：
+
+```bat
+cd backend-go
+go fmt ./...
+go mod tidy
+go build ./cmd/server
+```
+
+- 如果本机没有全局 Go，先运行 `scripts\setup-go.ps1` 或 `sh scripts/setup-go.sh`，使用项目内 `.tools/go`。
+- 不要提交本地编译出的 `backend-go/*.exe`。
+
 ## 前端约定
 
 - 页面组件在 `frontend/src/pages/`，通用 UI 在 `frontend/src/components/`。
@@ -68,6 +86,7 @@ Vite 的大 chunk 警告目前是已知提示；除非任务要求性能拆包�
 ## Docker 和部署
 
 - Docker Compose 默认项目名为 `hpdeploy`，脚本中不要移除 `-p hpdeploy` 相关逻辑。
+- 默认后端实现是 Python；`.env.production` 中设置 `HP_DEPLOY_BACKEND=go` 时，部署脚本会叠加 `docker-compose.backend-go.yml`。
 - 国内环境构建参数在 `.env.production.example` 中维护。
 - Dockerfile 不应依赖 `docker/dockerfile` 外部语法镜像。
 - 时区使用 `TZ=Asia/Shanghai` 加 Compose 挂载宿主机 `/usr/share/zoneinfo/Asia/Shanghai` 到容器 `/etc/localtime`，不要为了时区在构建阶段安装 `tzdata`。

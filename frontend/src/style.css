@@ -531,6 +531,14 @@ tr.active-row td { background: var(--primary-soft); }
 .file-manager { display: grid; grid-template-columns: 340px 1fr; gap: 16px; min-height: 70vh; }
 .file-editor { display: flex; flex-direction: column; }
 .monaco-wrap { position: relative; flex: 1; min-height: 560px; overflow: hidden; border: 1px solid #111827; border-radius: 10px; background: #020617; }
+.monaco-wrap textarea, .monaco-editor textarea {
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  resize: none !important;
+}
 .image-preview-wrap {
   position: relative;
   flex: 1;

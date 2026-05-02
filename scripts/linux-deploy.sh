@@ -46,6 +46,18 @@ compose_cmd() {
   exit 1
 }
 
+backend_impl() {
+  if [ -n "${HP_DEPLOY_BACKEND:-}" ]; then
+    printf '%s\n' "$HP_DEPLOY_BACKEND"
+    return
+  fi
+  if [ -f "$ENV_FILE" ]; then
+    sed -n 's/^HP_DEPLOY_BACKEND=//p' "$ENV_FILE" | tail -n 1
+    return
+  fi
+  printf '%s\n' "python"
+}
+
 require_docker() {
   if ! command -v docker >/dev/null 2>&1; then
     echo "Docker is not installed or not in PATH." >&2
@@ -91,9 +103,13 @@ compose() {
   require_docker
   require_env
   cmd="$(compose_cmd)"
+  compose_files="-f docker-compose.yml"
+  if [ "$(backend_impl)" = "go" ]; then
+    compose_files="$compose_files -f docker-compose.backend-go.yml"
+  fi
   # shellcheck disable=SC2086
   DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}" COMPOSE_DOCKER_CLI_BUILD="${COMPOSE_DOCKER_CLI_BUILD:-1}" \
-    $cmd --env-file "$ENV_FILE" -p "$COMPOSE_PROJECT" "$@"
+    $cmd $compose_files --env-file "$ENV_FILE" -p "$COMPOSE_PROJECT" "$@"
 }
 
 backup_data() {
@@ -140,7 +156,11 @@ case "$COMMAND" in
     compose logs -f --tail=200 frontend
     ;;
   migrate)
-    compose run --rm backend alembic -c /app/backend/alembic.ini upgrade head
+    if [ "$(backend_impl)" = "go" ]; then
+      echo "Go backend initializes its SQLite schema on startup; Alembic migrations only apply to the Python backend."
+    else
+      compose run --rm backend alembic -c /app/backend/alembic.ini upgrade head
+    fi
     ;;
   backup)
     backup_data

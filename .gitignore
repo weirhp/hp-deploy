@@ -10,3 +10,6 @@ __pycache__/
 !.env*.example
 *.log
 .playwright-mcp
+.tools/
+.run/
+backend-go/*.exe
