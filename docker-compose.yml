@@ -1,24 +1,23 @@
 services:
   backend:
     build:
-      context: ./backend
+      context: ./backend-go
       args:
-        PYTHON_BASE_IMAGE: "${PYTHON_BASE_IMAGE:-python:3.12-slim}"
-        PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+        GO_BASE_IMAGE: "${GO_BASE_IMAGE:-golang:1.22-bookworm}"
+        DEBIAN_BASE_IMAGE: "${DEBIAN_BASE_IMAGE:-debian:bookworm-slim}"
+        GOPROXY: "${GOPROXY:-https://goproxy.cn,direct}"
     image: hp-deploy-backend:latest
     restart: unless-stopped
     environment:
       TZ: "${TZ:-Asia/Shanghai}"
-      HP_DEPLOY_ENV: "${HP_DEPLOY_ENV:-production}"
-      HP_DEPLOY_DEBUG: "${HP_DEPLOY_DEBUG:-false}"
-      HP_DEPLOY_DATABASE_URL: "${HP_DEPLOY_DATABASE_URL:-sqlite:////app/data/hp-deploy.sqlite3}"
+      HP_DEPLOY_GO_ADDR: ":8000"
+      HP_DEPLOY_GO_DATA_DIR: "/app/data"
+      HP_DEPLOY_GO_DATABASE_PATH: "${HP_DEPLOY_GO_DATABASE_PATH:-/app/data/hp-deploy.sqlite3}"
       HP_DEPLOY_SECRET_KEY_FILE: "${HP_DEPLOY_SECRET_KEY_FILE:-/app/data/secret.key}"
       HP_DEPLOY_EXEC_LOG_DIR: "${HP_DEPLOY_EXEC_LOG_DIR:-/app/data/logs}"
       HP_DEPLOY_JWT_SECRET: "${HP_DEPLOY_JWT_SECRET:-change-me-please-use-a-long-random-secret}"
       HP_DEPLOY_BOOTSTRAP_ADMIN_USERNAME: "${HP_DEPLOY_BOOTSTRAP_ADMIN_USERNAME:-xadmin}"
       HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD: "${HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD:-admin123}"
-      HP_DEPLOY_CORS_ORIGINS: '${HP_DEPLOY_CORS_ORIGINS:-["http://localhost:8080","http://127.0.0.1:8080"]}'
-      HP_DEPLOY_RUN_MIGRATIONS_ON_STARTUP: "${HP_DEPLOY_RUN_MIGRATIONS_ON_STARTUP:-true}"
     volumes:
       - "/usr/share/zoneinfo/${TZ:-Asia/Shanghai}:/etc/localtime:ro"
       - ./data:/app/data

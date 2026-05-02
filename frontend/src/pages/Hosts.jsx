@@ -119,7 +119,7 @@ export function HostFilesModal({ host, minimized, zIndex, onClose, onMinimize })
   }
   function parentPath(path){ const parts = path.split('/').filter(Boolean); parts.pop(); return '/' + parts.join('/') }
   function isImagePath(path){ return /\.(apng|avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i.test(path || '') }
-  function language(path){ const ext = path?.split('.').pop()?.toLowerCase(); return ({js:'javascript',jsx:'javascript',ts:'typescript',tsx:'typescript',py:'python',sh:'shell',bash:'shell',json:'json',yml:'yaml',yaml:'yaml',html:'html',css:'css',md:'markdown',xml:'xml',sql:'sql'}[ext] || 'plaintext') }
+  function language(path){ const ext = path?.split('.').pop()?.toLowerCase(); return ({js:'javascript',jsx:'javascript',ts:'typescript',tsx:'typescript',sh:'shell',bash:'shell',json:'json',yml:'yaml',yaml:'yaml',html:'html',css:'css',md:'markdown',xml:'xml',sql:'sql'}[ext] || 'plaintext') }
   function renderTree(path='/') {
     const rows = itemsByPath[path] || []
     return <div className="tree-list">{rows.map(item=>{

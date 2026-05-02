@@ -23,7 +23,6 @@ Commands:
   logs         Follow logs
   backend-logs Follow backend logs
   frontend-logs Follow frontend logs
-  migrate      Run backend Alembic migrations manually
   backup       Backup data directory to backups/
 
 Examples:
@@ -44,18 +43,6 @@ compose_cmd() {
   fi
   echo "Docker Compose is not installed. Install Docker with Compose plugin first." >&2
   exit 1
-}
-
-backend_impl() {
-  if [ -n "${HP_DEPLOY_BACKEND:-}" ]; then
-    printf '%s\n' "$HP_DEPLOY_BACKEND"
-    return
-  fi
-  if [ -f "$ENV_FILE" ]; then
-    sed -n 's/^HP_DEPLOY_BACKEND=//p' "$ENV_FILE" | tail -n 1
-    return
-  fi
-  printf '%s\n' "python"
 }
 
 require_docker() {
@@ -96,20 +83,16 @@ init_env() {
   sed -i "s|^HP_DEPLOY_JWT_SECRET=.*|HP_DEPLOY_JWT_SECRET=${secret}|" "$ENV_FILE"
 
   echo "Created ${ENV_FILE}."
-  echo "Review ports, CORS origins, admin password, and notification/network settings before starting."
+  echo "Review ports, admin password, and notification/network settings before starting."
 }
 
 compose() {
   require_docker
   require_env
   cmd="$(compose_cmd)"
-  compose_files="-f docker-compose.yml"
-  if [ "$(backend_impl)" = "go" ]; then
-    compose_files="$compose_files -f docker-compose.backend-go.yml"
-  fi
   # shellcheck disable=SC2086
   DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}" COMPOSE_DOCKER_CLI_BUILD="${COMPOSE_DOCKER_CLI_BUILD:-1}" \
-    $cmd $compose_files --env-file "$ENV_FILE" -p "$COMPOSE_PROJECT" "$@"
+    $cmd -f docker-compose.yml --env-file "$ENV_FILE" -p "$COMPOSE_PROJECT" "$@"
 }
 
 backup_data() {
@@ -154,13 +137,6 @@ case "$COMMAND" in
     ;;
   frontend-logs)
     compose logs -f --tail=200 frontend
-    ;;
-  migrate)
-    if [ "$(backend_impl)" = "go" ]; then
-      echo "Go backend initializes its SQLite schema on startup; Alembic migrations only apply to the Python backend."
-    else
-      compose run --rm backend alembic -c /app/backend/alembic.ini upgrade head
-    fi
     ;;
   backup)
     backup_data
