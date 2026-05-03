@@ -382,6 +382,15 @@ tr.active-row td { background: var(--primary-soft); }
   font-size: 13px;
   line-height: 1.6;
 }
+.health-filters {
+  display: grid;
+  grid-template-columns: minmax(360px, 1fr) 180px;
+  gap: 10px;
+  align-items: start;
+  margin-bottom: 14px;
+}
+.health-filters .searchbar { margin-bottom: 0; }
+.health-filter-status { margin-bottom: 0; }
 .task-desc-summary {
   display: block;
   min-height: 0;

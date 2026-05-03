@@ -31,6 +31,7 @@ export function HealthChecks() {
   const [tasks, setTasks] = useState([])
   const [notifications, setNotifications] = useState([])
   const [q, setQ] = useState('')
+  const [enabledFilter, setEnabledFilter] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize] = useState(10)
   const [total, setTotal] = useState(0)
@@ -49,6 +50,7 @@ export function HealthChecks() {
     try {
       const params = new URLSearchParams({page:String(targetPage), page_size:String(pageSize)})
       if (q.trim()) params.set('q', q.trim())
+      if (enabledFilter) params.set('enabled', enabledFilter)
       const [checks, taskPage, noticeRows] = await Promise.all([
         api(`/health-checks?${params}`),
         api('/tasks?page=1&page_size=200'),
@@ -158,7 +160,7 @@ export function HealthChecks() {
 
   return <Page title="健康检查" desc="定时检查 HTTP 服务状态，异常与恢复时发送钉钉通知。" actions={<button onClick={()=>setEditor({...emptyForm})}><Plus size={15}/>新增检查</button>}>
     <div className="card"><div className="card-body">
-      <div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') search()}} placeholder="搜索名称、URL、匹配内容..."/><button className="secondary" onClick={search}><RefreshCw size={15}/>查询</button></div>
+      <div className="health-filters"><div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') search()}} placeholder="搜索名称、URL、匹配内容..."/><button className="secondary" onClick={search}><RefreshCw size={15}/>查询</button></div><div className="field health-filter-status"><label>启用状态</label><SelectBox value={enabledFilter} placeholder="全部状态" onChange={v=>setEnabledFilter(v)} items={[{value:'1', label:'启用'}, {value:'0', label:'停用'}]}/></div></div>
       {error && <div className="error" style={{marginBottom:12}}>{error}</div>}
       {loading ? <FullInlineLoader/> : rows.length ? <><div className="table-wrap"><table><thead><tr><th>名称</th><th>检查地址</th><th>状态</th><th>频率</th><th>超时</th><th>最近检查</th><th>关联任务</th><th>通知</th><th>操作</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}>
         <td><strong>{row.name}</strong><div className="muted small">{row.enabled ? '启用中' : '已停用'}</div></td>

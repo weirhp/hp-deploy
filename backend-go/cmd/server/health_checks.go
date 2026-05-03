@@ -29,17 +29,22 @@ func (a *app) listHealthChecks(w http.ResponseWriter, r *http.Request, admin use
 	if pageSize < 1 || pageSize > 200 {
 		pageSize = 10
 	}
-	where := "1=1"
+	where := []string{"1=1"}
 	args := []any{}
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
-		where = "(name LIKE ? OR url LIKE ? OR expected_content LIKE ?)"
+		where = append(where, "(name LIKE ? OR url LIKE ? OR expected_content LIKE ?)")
 		like := "%" + q + "%"
 		args = append(args, like, like, like)
 	}
+	if enabled := strings.TrimSpace(r.URL.Query().Get("enabled")); enabled != "" {
+		where = append(where, "enabled=?")
+		args = append(args, boolVal(enabled, false))
+	}
+	whereSQL := strings.Join(where, " AND ")
 	var total int
-	_ = a.db.QueryRow("SELECT COUNT(*) FROM health_checks WHERE "+where, args...).Scan(&total)
+	_ = a.db.QueryRow("SELECT COUNT(*) FROM health_checks WHERE "+whereSQL, args...).Scan(&total)
 	queryArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
-	ids := queryIDs(a.db, "SELECT id FROM health_checks WHERE "+where+" ORDER BY id DESC LIMIT ? OFFSET ?", queryArgs...)
+	ids := queryIDs(a.db, "SELECT id FROM health_checks WHERE "+whereSQL+" ORDER BY id DESC LIMIT ? OFFSET ?", queryArgs...)
 	out := []any{}
 	for _, id := range ids {
 		out = append(out, a.healthCheckOut(id))
