@@ -16,13 +16,11 @@ RUN go build -trimpath -ldflags="-s -w" -o /out/hp-deploy-go ./cmd/server
 FROM ${DEBIAN_BASE_IMAGE}
 
 ENV TZ=Asia/Shanghai \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
     HP_DEPLOY_GO_ADDR=:8000
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app/backend-go
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/hp-deploy-go /usr/local/bin/hp-deploy-go
 
 EXPOSE 8000
