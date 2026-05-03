@@ -249,8 +249,10 @@ func (w *wsTextWriter) Write(p []byte) (int, error) {
 
 func sshTerminalModes() map[uint8]uint32 {
 	return map[uint8]uint32{
-		1:  1,
-		3:  1,
-		53: 1,
+		1:   3,     // VINTR = Ctrl+C
+		3:   127,   // VERASE = Backspace
+		53:  1,     // ECHO
+		128: 14400, // TTY_OP_ISPEED
+		129: 14400, // TTY_OP_OSPEED
 	}
 }

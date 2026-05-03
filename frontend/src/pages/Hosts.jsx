@@ -228,7 +228,7 @@ function ShellVirtualKeyboard({ disabled, onSend }) {
     {!open && <button className="shell-key-toggle" type="button" onClick={()=>setOpen(true)}>功能键</button>}
     {open && <div className="shell-key-panel">
       <div className="shell-key-head"><button className="ghost icon-btn shell-key-drag" type="button" title="拖动位置" onPointerDown={startDrag}><GripVertical size={15}/></button><strong>Shell 功能键</strong><button className="ghost" type="button" onClick={()=>setOpen(false)}>收起</button></div>
-      {keys.map(([label, value]) => <button key={label} className="secondary shell-key" disabled={disabled} onPointerDown={e=>e.preventDefault()} onClick={()=>onSend(value)}>{label}</button>)}
+      {keys.map(([label, value]) => <button key={label} className="secondary shell-key" disabled={disabled} onPointerDown={e=>{ e.preventDefault(); if (!disabled) onSend(value) }}>{label}</button>)}
     </div>}
   </div>
 }
