@@ -18,6 +18,10 @@ FROM ${DEBIAN_BASE_IMAGE}
 ENV TZ=Asia/Shanghai \
     HP_DEPLOY_GO_ADDR=:8000
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app/backend-go
 COPY --from=build /out/hp-deploy-go /usr/local/bin/hp-deploy-go
 
