@@ -8,12 +8,18 @@ import (
 )
 
 func (a *app) getSettings(w http.ResponseWriter, r *http.Request, admin user) {
-	writeJSON(w, 200, map[string]any{"max_concurrent_executions": a.maxConcurrent()})
+	writeJSON(w, 200, map[string]any{
+		"max_concurrent_executions":           a.maxConcurrent(),
+		"health_check_history_retention_days": a.healthCheckHistoryRetentionDays(),
+		"audit_log_retention_days":            a.auditLogRetentionDays(),
+	})
 }
 
 func (a *app) updateSettings(w http.ResponseWriter, r *http.Request, admin user) {
 	var in struct {
-		MaxConcurrentExecutions int `json:"max_concurrent_executions"`
+		MaxConcurrentExecutions         int `json:"max_concurrent_executions"`
+		HealthCheckHistoryRetentionDays int `json:"health_check_history_retention_days"`
+		AuditLogRetentionDays           int `json:"audit_log_retention_days"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
@@ -21,9 +27,23 @@ func (a *app) updateSettings(w http.ResponseWriter, r *http.Request, admin user)
 	if in.MaxConcurrentExecutions < 1 {
 		in.MaxConcurrentExecutions = 1
 	}
+	if in.HealthCheckHistoryRetentionDays < 1 {
+		in.HealthCheckHistoryRetentionDays = 3
+	}
+	if in.HealthCheckHistoryRetentionDays > 365 {
+		in.HealthCheckHistoryRetentionDays = 365
+	}
+	if in.AuditLogRetentionDays < 1 {
+		in.AuditLogRetentionDays = 30
+	}
+	if in.AuditLogRetentionDays > 365 {
+		in.AuditLogRetentionDays = 365
+	}
 	_, _ = a.db.Exec(`INSERT INTO system_settings(key, value, updated_at) VALUES('max_concurrent_executions', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP`, strconv.Itoa(in.MaxConcurrentExecutions))
-	a.audit(&admin.ID, "update_system_settings", "system", map[string]any{"max_concurrent_executions": in.MaxConcurrentExecutions})
-	writeJSON(w, 200, map[string]any{"max_concurrent_executions": in.MaxConcurrentExecutions})
+	_, _ = a.db.Exec(`INSERT INTO system_settings(key, value, updated_at) VALUES('health_check_history_retention_days', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP`, strconv.Itoa(in.HealthCheckHistoryRetentionDays))
+	_, _ = a.db.Exec(`INSERT INTO system_settings(key, value, updated_at) VALUES('audit_log_retention_days', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP`, strconv.Itoa(in.AuditLogRetentionDays))
+	a.audit(&admin.ID, "update_system_settings", "system", map[string]any{"max_concurrent_executions": in.MaxConcurrentExecutions, "health_check_history_retention_days": in.HealthCheckHistoryRetentionDays, "audit_log_retention_days": in.AuditLogRetentionDays})
+	writeJSON(w, 200, map[string]any{"max_concurrent_executions": in.MaxConcurrentExecutions, "health_check_history_retention_days": in.HealthCheckHistoryRetentionDays, "audit_log_retention_days": in.AuditLogRetentionDays})
 }
 
 func (a *app) overview(w http.ResponseWriter, r *http.Request, u user) {
@@ -96,6 +116,36 @@ func (a *app) maxConcurrent() int {
 	value, err := strconv.Atoi(raw)
 	if err != nil || value < 1 {
 		return 2
+	}
+	return value
+}
+
+func (a *app) healthCheckHistoryRetentionDays() int {
+	var raw string
+	if err := a.db.QueryRow(`SELECT value FROM system_settings WHERE key='health_check_history_retention_days'`).Scan(&raw); err != nil {
+		return 3
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 1 {
+		return 3
+	}
+	if value > 365 {
+		return 365
+	}
+	return value
+}
+
+func (a *app) auditLogRetentionDays() int {
+	var raw string
+	if err := a.db.QueryRow(`SELECT value FROM system_settings WHERE key='audit_log_retention_days'`).Scan(&raw); err != nil {
+		return 30
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 1 {
+		return 30
+	}
+	if value > 365 {
+		return 365
 	}
 	return value
 }

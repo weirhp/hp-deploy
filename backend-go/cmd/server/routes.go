@@ -48,6 +48,13 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /api/notification-configs/{id}/test", a.requireAdmin(a.testNotification))
 	mux.HandleFunc("DELETE /api/notification-configs/{id}", a.requireAdmin(a.deleteNotification))
 
+	mux.HandleFunc("GET /api/health-checks", a.requireAdmin(a.listHealthChecks))
+	mux.HandleFunc("POST /api/health-checks", a.requireAdmin(a.createHealthCheck))
+	mux.HandleFunc("GET /api/health-checks/{id}/records", a.requireAdmin(a.healthCheckRecords))
+	mux.HandleFunc("POST /api/health-checks/{id}/run", a.requireAdmin(a.runHealthCheckNow))
+	mux.HandleFunc("PUT /api/health-checks/{id}", a.requireAdmin(a.updateHealthCheck))
+	mux.HandleFunc("DELETE /api/health-checks/{id}", a.requireAdmin(a.deleteHealthCheck))
+
 	mux.HandleFunc("GET /api/api-keys", a.requireAdmin(a.listAPIKeys))
 	mux.HandleFunc("POST /api/api-keys", a.requireAdmin(a.createAPIKey))
 	mux.HandleFunc("PUT /api/api-keys/{id}", a.requireAdmin(a.updateAPIKey))

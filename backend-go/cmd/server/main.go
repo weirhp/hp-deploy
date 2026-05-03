@@ -21,9 +21,10 @@ func main() {
 	must(err)
 	db.SetMaxOpenConns(1)
 
-	a := &app{db: db, jwtSecret: []byte(cfg.jwtSecret), dataDir: cfg.dataDir, logDir: cfg.logDir, secretFile: cfg.secretFile, runs: map[int]*runningExecution{}}
+	a := &app{db: db, jwtSecret: []byte(cfg.jwtSecret), dataDir: cfg.dataDir, logDir: cfg.logDir, secretFile: cfg.secretFile, runs: map[int]*runningExecution{}, healthRuns: map[int]bool{}}
 	must(a.initSchema())
 	must(a.bootstrapAdmin(cfg.adminUsername, cfg.adminPassword))
+	go a.startHealthScheduler()
 
 	srv := &http.Server{Addr: cfg.addr, Handler: a.routes(), ReadHeaderTimeout: 15 * time.Second}
 	log.Printf("hp-deploy Go backend listening on %s", cfg.addr)

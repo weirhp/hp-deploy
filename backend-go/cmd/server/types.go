@@ -13,6 +13,8 @@ type app struct {
 	secretFile  string
 	runs        map[int]*runningExecution
 	runsMu      sync.Mutex
+	healthRuns  map[int]bool
+	healthMu    sync.Mutex
 	secretBytes []byte
 }
 

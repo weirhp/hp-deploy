@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react'
-import { BellRing, Boxes, ClipboardList, FileCode2, Gauge, History, KeyRound, LogOut, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal, TerminalSquare, UsersRound, X } from 'lucide-react'
+import { BellRing, Boxes, ClipboardList, FileCode2, Gauge, HeartPulse, History, KeyRound, LogOut, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal, TerminalSquare, UsersRound, X } from 'lucide-react'
 import { api, clearToken, getToken } from './api'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Field, FullLoader, Modal } from './components/ui'
 import { Audit } from './pages/Audit'
 import { ApiKeys } from './pages/ApiKeys'
 import { Groups } from './pages/Groups'
+import { HealthChecks } from './pages/HealthChecks'
 import { HostFilesModal, Hosts, TerminalWindow } from './pages/Hosts'
 import { Login } from './pages/Login'
 import { Notifications } from './pages/Notifications'
@@ -19,6 +20,7 @@ const ROUTES = {
   overview: '/overview',
   tasks: '/tasks',
   hosts: '/hosts',
+  'health-checks': '/health-checks',
   'ssh-keys': '/ssh-keys',
   notifications: '/notifications',
   'api-keys': '/api-keys',
@@ -97,6 +99,7 @@ export function App() {
     ['overview', '系统概览', Gauge, true],
     ['tasks', '任务中心', ClipboardList, true],
     ['hosts', '主机终端', Server, admin],
+    ['health-checks', '健康检查', HeartPulse, admin],
     ['ssh-keys', '密钥管理', KeyRound, admin],
     ['notifications', '通知管理', BellRing, admin],
     ['api-keys', '安全Key', ShieldCheck, admin],
@@ -161,6 +164,7 @@ export function App() {
         {page === 'overview' && <Overview/>}
         {page === 'tasks' && <Tasks user={user} onOpenTaskLogs={openTaskLogs} onOpenTaskHistory={openTaskHistory}/>}
         {page === 'hosts' && <Hosts onOpenFiles={openFiles} onOpenTerminal={openTerminal}/>}
+        {page === 'health-checks' && <HealthChecks/>}
         {page === 'ssh-keys' && <SshKeys/>}
         {page === 'notifications' && <Notifications/>}
         {page === 'api-keys' && <ApiKeys/>}

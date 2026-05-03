@@ -357,6 +357,31 @@ tr.active-row td { background: var(--primary-soft); }
   text-overflow: ellipsis;
   vertical-align: middle;
 }
+.health-url {
+  max-width: 420px;
+  overflow-wrap: anywhere;
+  font-weight: 800;
+}
+.health-rule-box {
+  display: grid;
+  gap: 8px;
+  margin: 2px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.health-rule-box > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.health-rule-box p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
 .task-desc-summary {
   display: block;
   min-height: 0;

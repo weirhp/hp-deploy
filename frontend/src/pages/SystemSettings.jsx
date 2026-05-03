@@ -17,7 +17,11 @@ export function SystemSettings() {
   async function save() {
     setSaving(true); setError(''); setMessage('')
     try {
-      const payload = { max_concurrent_executions: Number(settings.max_concurrent_executions || 1) }
+      const payload = {
+        max_concurrent_executions: Number(settings.max_concurrent_executions || 1),
+        health_check_history_retention_days: Number(settings.health_check_history_retention_days || 3),
+        audit_log_retention_days: Number(settings.audit_log_retention_days || 30),
+      }
       setSettings(await api('/system/settings', {method:'PUT', body: JSON.stringify(payload)}))
       setMessage('系统设置已保存')
     } catch (e) {
@@ -34,6 +38,14 @@ export function SystemSettings() {
         <input type="number" min="1" max="100" value={settings.max_concurrent_executions} onChange={e=>setSettings({...settings, max_concurrent_executions:e.target.value})}/>
       </Field>
       <p className="muted small">超过该数量的新任务会自动进入队列，系统概览会显示当前排队情况。</p>
+      <Field label="健康检查历史保留天数">
+        <input type="number" min="1" max="365" value={settings.health_check_history_retention_days} onChange={e=>setSettings({...settings, health_check_history_retention_days:e.target.value})}/>
+      </Field>
+      <p className="muted small">系统会定期清理超过该天数的健康检查历史记录，清理时间不要求精确。</p>
+      <Field label="审计日志保留天数">
+        <input type="number" min="1" max="365" value={settings.audit_log_retention_days} onChange={e=>setSettings({...settings, audit_log_retention_days:e.target.value})}/>
+      </Field>
+      <p className="muted small">系统会定期清理超过该天数的审计日志，默认保留 30 天。</p>
       <div className="actions"><button disabled={saving} onClick={save}>{saving ? <Loader2 size={15}/> : <Save size={15}/>}保存设置</button></div>
     </div></div>}
   </Page>

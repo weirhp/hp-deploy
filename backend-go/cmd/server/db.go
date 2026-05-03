@@ -21,8 +21,13 @@ func (a *app) initSchema() error {
 		`CREATE TABLE IF NOT EXISTS executions (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL, triggered_by INTEGER, status TEXT DEFAULT 'pending', started_at DATETIME, finished_at DATETIME, exit_code INTEGER, summary TEXT, params_json TEXT)`,
 		`CREATE TABLE IF NOT EXISTS execution_hosts (id INTEGER PRIMARY KEY, execution_id INTEGER NOT NULL, host_id INTEGER NOT NULL, status TEXT DEFAULT 'pending', exit_code INTEGER, started_at DATETIME, finished_at DATETIME, log_file_path TEXT)`,
 		`CREATE TABLE IF NOT EXISTS execution_log_chunks (id INTEGER PRIMARY KEY, execution_host_id INTEGER NOT NULL, seq INTEGER NOT NULL, ts DATETIME DEFAULT CURRENT_TIMESTAMP, stream TEXT, content TEXT)`,
+		`CREATE TABLE IF NOT EXISTS health_checks (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, url TEXT NOT NULL, expected_content TEXT, enabled BOOLEAN DEFAULT 1, interval_seconds INTEGER DEFAULT 60, timeout_seconds INTEGER DEFAULT 10, confirmation_delay_seconds INTEGER DEFAULT 10, task_id INTEGER, status TEXT DEFAULT 'unknown', last_checked_at DATETIME, last_success_at DATETIME, last_failure_at DATETIME, last_error TEXT, last_http_code INTEGER, last_latency_ms INTEGER, last_failure_notified_at DATETIME, last_recovery_notified_at DATETIME, repeat_notify_interval_seconds INTEGER DEFAULT 1800, notify_on_recovery BOOLEAN DEFAULT 1, created_by INTEGER, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+		`CREATE TABLE IF NOT EXISTS health_check_notification_rel (health_check_id INTEGER NOT NULL, notification_config_id INTEGER NOT NULL, PRIMARY KEY(health_check_id, notification_config_id))`,
+		`CREATE TABLE IF NOT EXISTS health_check_records (id INTEGER PRIMARY KEY, health_check_id INTEGER NOT NULL, status TEXT NOT NULL, http_code INTEGER, latency_ms INTEGER, error_message TEXT, matched BOOLEAN DEFAULT 0, checked_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+		`CREATE INDEX IF NOT EXISTS idx_health_check_records_checked_at ON health_check_records(checked_at)`,
 		`CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
 		`CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT NOT NULL, target TEXT, detail TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+		`CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := a.db.Exec(stmt); err != nil {
@@ -32,7 +37,13 @@ func (a *app) initSchema() error {
 	if err := a.ensureHostBastionColumns(); err != nil {
 		return err
 	}
-	_, err := a.db.Exec(`INSERT OR IGNORE INTO system_settings(key, value) VALUES('max_concurrent_executions', '2')`)
+	if _, err := a.db.Exec(`INSERT OR IGNORE INTO system_settings(key, value) VALUES('max_concurrent_executions', '2')`); err != nil {
+		return err
+	}
+	if _, err := a.db.Exec(`INSERT OR IGNORE INTO system_settings(key, value) VALUES('health_check_history_retention_days', '3')`); err != nil {
+		return err
+	}
+	_, err := a.db.Exec(`INSERT OR IGNORE INTO system_settings(key, value) VALUES('audit_log_retention_days', '30')`)
 	return err
 }
 
