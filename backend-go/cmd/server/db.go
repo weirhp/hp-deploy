@@ -37,6 +37,9 @@ func (a *app) initSchema() error {
 	if err := a.ensureHostBastionColumns(); err != nil {
 		return err
 	}
+	if _, err := a.db.Exec(`UPDATE users SET failed_login_count=0 WHERE failed_login_count IS NULL`); err != nil {
+		return err
+	}
 	if _, err := a.db.Exec(`INSERT OR IGNORE INTO system_settings(key, value) VALUES('max_concurrent_executions', '2')`); err != nil {
 		return err
 	}
@@ -92,6 +95,6 @@ func (a *app) bootstrapAdmin(username, password string) error {
 	if err != nil {
 		return err
 	}
-	_, err = a.db.Exec(`INSERT INTO users(username, password_hash, role, is_active, must_change_password) VALUES(?, ?, 'admin', 1, 1)`, username, string(hash))
+	_, err = a.db.Exec(`INSERT INTO users(username, password_hash, role, is_active, must_change_password, failed_login_count, locked_until) VALUES(?, ?, 'admin', 1, 1, 0, NULL)`, username, string(hash))
 	return err
 }

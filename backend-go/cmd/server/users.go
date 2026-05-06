@@ -28,7 +28,7 @@ func (a *app) createUser(w http.ResponseWriter, r *http.Request, admin user) {
 		return
 	}
 	hash, _ := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
-	res, err := a.db.Exec(`INSERT INTO users(username, password_hash, role, is_active, must_change_password) VALUES(?, ?, ?, ?, 1)`, strings.TrimSpace(in.Username), string(hash), defaultStr(in.Role, "user"), in.IsActive)
+	res, err := a.db.Exec(`INSERT INTO users(username, password_hash, role, is_active, must_change_password, failed_login_count, locked_until) VALUES(?, ?, ?, ?, 1, 0, NULL)`, strings.TrimSpace(in.Username), string(hash), defaultStr(in.Role, "user"), in.IsActive)
 	if err != nil {
 		writeError(w, 409, err.Error())
 		return
