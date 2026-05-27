@@ -209,7 +209,9 @@ export function TerminalWindow({ host, minimized, zIndex, onClose, onMinimize })
   }
   return <div className={`fullscreen-window ${minimized ? 'minimized' : ''}`} style={{zIndex}}>
     <div className="fullscreen-titlebar"><div><strong>SSH 终端 - {host.name}</strong><div className="muted small">{host.username}@{host.address}:{host.port}</div></div><div className="actions"><span className={`badge ${state==='connected'?'success':state==='error'?'danger':'warning'}`}>{state}</span><button className="ghost icon-btn" title="最小化" onClick={onMinimize}><Minus size={16}/></button><button className="ghost icon-btn" title="关闭" onClick={onClose}><X size={16}/></button></div></div>
-    <div className="terminal-fullscreen-wrap" ref={ref}/>
+    <div className="terminal-fullscreen-wrap">
+      <div className="terminal-fit-area" ref={ref}/>
+    </div>
     <ShellVirtualKeyboard disabled={state !== 'connected'} onSend={sendKey}/>
   </div>
 }
