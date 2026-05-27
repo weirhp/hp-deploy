@@ -4,7 +4,7 @@ services:
       context: ./backend-go
       args:
         GO_BASE_IMAGE: "${GO_BASE_IMAGE:-golang:1.22-bookworm}"
-        DEBIAN_BASE_IMAGE: "${DEBIAN_BASE_IMAGE:-debian:bookworm-slim}"
+        BACKEND_RUNTIME_BASE_IMAGE: "${BACKEND_RUNTIME_BASE_IMAGE:-scratch}"
         GOPROXY: "${GOPROXY:-https://goproxy.cn,direct}"
     image: hp-deploy-backend:latest
     restart: unless-stopped

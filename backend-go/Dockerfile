@@ -1,5 +1,5 @@
 ARG GO_BASE_IMAGE=golang:1.22-bookworm
-ARG DEBIAN_BASE_IMAGE=debian:bookworm-slim
+ARG BACKEND_RUNTIME_BASE_IMAGE=scratch
 
 FROM ${GO_BASE_IMAGE} AS build
 
@@ -13,12 +13,13 @@ RUN go mod download
 COPY . .
 RUN go build -trimpath -ldflags="-s -w" -o /out/hp-deploy-go ./cmd/server
 
-FROM ${DEBIAN_BASE_IMAGE}
+FROM ${BACKEND_RUNTIME_BASE_IMAGE}
 
 ENV TZ=Asia/Shanghai \
     SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
     HP_DEPLOY_GO_ADDR=:8000
 
+WORKDIR /tmp
 WORKDIR /app/backend-go
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/hp-deploy-go /usr/local/bin/hp-deploy-go

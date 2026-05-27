@@ -149,11 +149,11 @@ Compose 默认暴露：
 
 ```env
 GO_BASE_IMAGE=docker.1ms.run/library/golang:1.22-bookworm
-DEBIAN_BASE_IMAGE=docker.1ms.run/library/debian:bookworm-slim
+BACKEND_RUNTIME_BASE_IMAGE=scratch
 NODE_BASE_IMAGE=docker.1ms.run/library/node:22-alpine
 NGINX_BASE_IMAGE=docker.1ms.run/library/nginx:1.27-alpine
 GOPROXY=https://goproxy.cn,direct
 NPM_REGISTRY=https://registry.npmmirror.com
 ```
 
-如果服务器已有公司内部镜像仓库，直接把 `GO_BASE_IMAGE`、`DEBIAN_BASE_IMAGE`、`NODE_BASE_IMAGE`、`NGINX_BASE_IMAGE` 改成内部镜像地址即可。Dockerfile 未依赖 `docker/dockerfile` 外部语法镜像，避免国内环境构建时额外访问 Docker Hub。
+后端运行层默认使用 `scratch`，静态 Go 二进制不再拉取 Debian 运行时镜像。如果服务器已有公司内部镜像仓库，直接把 `GO_BASE_IMAGE`、`NODE_BASE_IMAGE`、`NGINX_BASE_IMAGE` 改成内部镜像地址即可；只有明确需要自定义后端运行基础镜像时才改 `BACKEND_RUNTIME_BASE_IMAGE`。Dockerfile 未依赖 `docker/dockerfile` 外部语法镜像，避免国内环境构建时额外访问 Docker Hub。
