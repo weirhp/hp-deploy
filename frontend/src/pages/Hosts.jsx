@@ -146,7 +146,7 @@ export function TerminalWindow({ host, minimized, zIndex, onClose, onMinimize })
   const wsRef = useRef(null)
   const [state, setState] = useState('connecting')
   useEffect(()=>{
-    let term, fit, ws, disposed=false
+    let term, fit, ws, resizeObserver, resizeFrame=0, disposed=false
     const timer=setTimeout(()=>{
       if(disposed) return
       if(!ref.current){ setState('error'); return }
@@ -159,19 +159,42 @@ export function TerminalWindow({ host, minimized, zIndex, onClose, onMinimize })
       termRef.current = term
       ws=new WebSocket(wsUrl(`/ws/hosts/${host.id}/terminal`))
       wsRef.current = ws
-      ws.onopen=()=>setState('connected')
+      const resize=()=> {
+        if(!fit || !term || disposed) return
+        try { fit.fit() } catch { return }
+        if(ws?.readyState===1 && term.cols > 0 && term.rows > 0) {
+          ws.send(JSON.stringify({type:'resize',cols:term.cols,rows:term.rows}))
+        }
+      }
+      const scheduleResize=()=> {
+        if(resizeFrame) cancelAnimationFrame(resizeFrame)
+        resizeFrame=requestAnimationFrame(()=> {
+          resizeFrame=0
+          resize()
+        })
+      }
+      ws.onopen=()=>{
+        setState('connected')
+        scheduleResize()
+      }
       ws.onclose=()=>setState('closed')
       ws.onerror=()=>setState('error')
       ws.onmessage=e=>term.write(e.data)
       term.onData(d=>ws.readyState===1&&ws.send(JSON.stringify({type:'input',data:d})))
-      const resize=()=>{ if(!fit || !term) return; fit.fit(); ws.readyState===1&&ws.send(JSON.stringify({type:'resize',cols:term.cols,rows:term.rows})) }
-      window.addEventListener('resize',resize)
-      setTimeout(resize,100)
-      term._hpResize=resize
+      window.addEventListener('resize',scheduleResize)
+      if(window.ResizeObserver) {
+        resizeObserver=new ResizeObserver(scheduleResize)
+        resizeObserver.observe(ref.current)
+      }
+      setTimeout(scheduleResize,100)
+      setTimeout(scheduleResize,300)
+      term._hpResize=scheduleResize
     },0)
     return()=>{
       disposed=true
       clearTimeout(timer)
+      if(resizeFrame) cancelAnimationFrame(resizeFrame)
+      if(resizeObserver) resizeObserver.disconnect()
       if(term?._hpResize) window.removeEventListener('resize',term._hpResize)
       if(ws) ws.close()
       if(term) term.dispose()
