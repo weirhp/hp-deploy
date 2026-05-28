@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	_ "modernc.org/sqlite"
 )
 
 func main() {
+	configureLocalTime()
 	cfg := loadConfig()
 	must(os.MkdirAll(cfg.dataDir, 0755))
 	must(os.MkdirAll(cfg.logDir, 0755))
@@ -29,6 +31,16 @@ func main() {
 	srv := &http.Server{Addr: cfg.addr, Handler: a.routes(), ReadHeaderTimeout: 15 * time.Second}
 	log.Printf("hp-deploy Go backend listening on %s", cfg.addr)
 	log.Fatal(srv.ListenAndServe())
+}
+
+func configureLocalTime() {
+	tz := getenv("TZ", "Asia/Shanghai")
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		log.Printf("load timezone %s failed: %v", tz, err)
+		return
+	}
+	time.Local = loc
 }
 
 func loadConfig() config {
