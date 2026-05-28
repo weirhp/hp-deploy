@@ -41,6 +41,9 @@ func configureLocalTime() {
 		return
 	}
 	time.Local = loc
+	now := time.Now()
+	name, offset := now.Zone()
+	log.Printf("timezone configured: TZ=%s local_time=%s zone=%s offset=%d", tz, now.Format("2006-01-02 15:04:05"), name, offset)
 }
 
 func loadConfig() config {

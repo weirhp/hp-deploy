@@ -135,10 +135,8 @@ function truncateText(text, max) {
 function formatExecutionTime(execution) {
   const value = execution.finished_at || execution.started_at
   if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  const pad = n => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  if (typeof value === 'string') return value.slice(0, 16)
+  return String(value)
 }
 
 function TaskEditor({ task, admin, hosts, groups, notifications, tasks, onClose }) {
