@@ -14,7 +14,7 @@
 - 日志路径禁止跟随软链接
 - 任务 CRUD、参数配置、通过 SSH 执行脚本、执行历史、日志文件和实时 WebSocket 输出
 - 执行并发队列、同任务运行中防重复执行、历史记录保留
-- 任务开始和结束钉钉通知
+- 任务开始和结束外部通知，支持钉钉机器人、飞书机器人和 Email
 - 普通用户按任务分组授权可见，安全 Key 按授权任务可见
 - 敏感字段使用 Fernet 加密
 - 系统设置、系统概览、审计日志
@@ -32,7 +32,7 @@
 - `cmd/server/ssh_client.go`：SSH 连接、堡垒机转发和认证
 - `cmd/server/host_files.go`：远端 SFTP 文件管理和图片预览
 - `cmd/server/ssh_keys.go`：SSH 密钥新增、导入、生成和公钥提取
-- `cmd/server/notifications.go`：通知配置和钉钉测试
+- `cmd/server/notifications.go`：通知配置、渠道发送和测试
 - `cmd/server/api_keys.go`：第三方安全 Key 管理
 - `cmd/server/tasks.go`：任务、参数和执行历史接口
 - `cmd/server/runner.go`：通过 SSH 执行任务脚本

@@ -353,12 +353,9 @@ func (a *app) notifyHealthCheck(id int, stage string, result healthProbeResult) 
 		if cfg == nil || !boolVal(cfg["is_active"], false) {
 			continue
 		}
-		provider := str(cfg["provider"])
-		if provider == "dingding" || provider == "dingtalk" {
-			if err := sendDingTalkMarkdown(a.decryptSecret(str(cfg["hook_url_enc"])), a.decryptSecret(str(cfg["secret_enc"])), title, content); err != nil {
-				log.Printf("health notification check=%d config=%d failed: %v", id, cfgID, err)
-				a.audit(nil, "health_notification_failed", "health_checks", map[string]any{"health_check_id": id, "config_id": cfgID, "error": err.Error()})
-			}
+		if err := sendNotification(str(cfg["provider"]), a.decryptSecret(str(cfg["hook_url_enc"])), a.decryptSecret(str(cfg["secret_enc"])), title, content); err != nil {
+			log.Printf("health notification check=%d config=%d failed: %v", id, cfgID, err)
+			a.audit(nil, "health_notification_failed", "health_checks", map[string]any{"health_check_id": id, "config_id": cfgID, "error": err.Error()})
 		}
 	}
 }

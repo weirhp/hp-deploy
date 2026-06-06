@@ -158,7 +158,7 @@ export function HealthChecks() {
   }
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
-  return <Page title="健康检查" desc="定时检查 HTTP 服务状态，异常与恢复时发送钉钉通知。" actions={<button onClick={()=>setEditor({...emptyForm})}><Plus size={15}/>新增检查</button>}>
+  return <Page title="健康检查" desc="定时检查 HTTP 服务状态，异常与恢复时发送外部通知。" actions={<button onClick={()=>setEditor({...emptyForm})}><Plus size={15}/>新增检查</button>}>
     <div className="card"><div className="card-body">
       <div className="health-filters"><div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') search()}} placeholder="搜索名称、URL、匹配内容..."/><button className="secondary" onClick={search}><RefreshCw size={15}/>查询</button></div><div className="field health-filter-status"><label>启用状态</label><SelectBox value={enabledFilter} placeholder="全部状态" onChange={v=>setEnabledFilter(v)} items={[{value:'1', label:'启用'}, {value:'0', label:'停用'}]}/></div></div>
       {error && <div className="error" style={{marginBottom:12}}>{error}</div>}
@@ -238,8 +238,8 @@ function HealthCheckModal({ form, setForm, tasks, notifications, onClose, onSave
         </div>
       </div>
       <div className="choice-panel">
-        <Picker title="钉钉通知配置" items={notifications} selected={form.notification_config_ids || []} onChange={ids=>set('notification_config_ids', ids)}/>
-        {notifications.length === 0 && <div className="muted small">暂无通知配置，可先到通知管理中新增钉钉机器人。</div>}
+        <Picker title="通知配置" items={notifications} selected={form.notification_config_ids || []} onChange={ids=>set('notification_config_ids', ids)}/>
+        {notifications.length === 0 && <div className="muted small">暂无通知配置，可先到通知管理中新增通知渠道。</div>}
       </div>
     </div>
   </Modal>
