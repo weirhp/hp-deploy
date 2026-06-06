@@ -27,7 +27,7 @@ export HP_DEPLOY_EXEC_LOG_DIR="${HP_DEPLOY_EXEC_LOG_DIR:-${ROOT_DIR}/data/logs}"
 export HP_DEPLOY_SECRET_KEY_FILE="${HP_DEPLOY_SECRET_KEY_FILE:-${ROOT_DIR}/data/secret.key}"
 export HP_DEPLOY_JWT_SECRET="${HP_DEPLOY_JWT_SECRET:-dev-go-change-me}"
 export HP_DEPLOY_BOOTSTRAP_ADMIN_USERNAME="${HP_DEPLOY_BOOTSTRAP_ADMIN_USERNAME:-xadmin}"
-export HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD="${HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD:-admin123}"
+export HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD="${HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD:-123456}"
 
 echo "Starting Go backend on ${HP_DEPLOY_GO_ADDR}..."
 (cd backend-go && nohup go run ./cmd/server > "${ROOT_DIR}/.run/backend-go.out.log" 2> "${ROOT_DIR}/.run/backend-go.err.log" & echo $! > "${ROOT_DIR}/${PID_FILE}")

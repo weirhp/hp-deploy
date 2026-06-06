@@ -17,7 +17,7 @@ services:
       HP_DEPLOY_EXEC_LOG_DIR: "${HP_DEPLOY_EXEC_LOG_DIR:-/app/data/logs}"
       HP_DEPLOY_JWT_SECRET: "${HP_DEPLOY_JWT_SECRET:-change-me-please-use-a-long-random-secret}"
       HP_DEPLOY_BOOTSTRAP_ADMIN_USERNAME: "${HP_DEPLOY_BOOTSTRAP_ADMIN_USERNAME:-xadmin}"
-      HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD: "${HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD:-admin123}"
+      HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD: "${HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD:-123456}"
     volumes:
       - "/usr/share/zoneinfo/${TZ:-Asia/Shanghai}:/etc/localtime:ro"
       - ./data:/app/data

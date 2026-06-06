@@ -57,7 +57,7 @@ func loadConfig() config {
 		secretFile:    getenv("HP_DEPLOY_SECRET_KEY_FILE", filepath.Join(dataDir, "secret.key")),
 		jwtSecret:     getenv("HP_DEPLOY_JWT_SECRET", "change-me-please-use-a-long-random-secret"),
 		adminUsername: getenv("HP_DEPLOY_BOOTSTRAP_ADMIN_USERNAME", "xadmin"),
-		adminPassword: getenv("HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD", "admin123"),
+		adminPassword: getenv("HP_DEPLOY_BOOTSTRAP_ADMIN_PASSWORD", "123456"),
 	}
 }
 
