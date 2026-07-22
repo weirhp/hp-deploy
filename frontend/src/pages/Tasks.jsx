@@ -323,6 +323,8 @@ export function TaskLogsWindow({ task, admin, minimized, zIndex, onClose, onMini
   const [preview, setPreview] = useState('')
   const [range, setRange] = useState({ start: 1, end: 300 })
   const [tailing, setTailing] = useState(false)
+  const [tailRunId, setTailRunId] = useState(0)
+  const [tailStatus, setTailStatus] = useState('')
   const [message, setMessage] = useState('')
   const [dirLoadingPath, setDirLoadingPath] = useState('')
   const [fileLoading, setFileLoading] = useState(false)
@@ -331,20 +333,64 @@ export function TaskLogsWindow({ task, admin, minimized, zIndex, onClose, onMini
   const logMenuRef = useRef(null)
   const logConsoleRef = useRef(null)
   const followBottomRef = useRef(true)
+  const tailRunRef = useRef(0)
   useEffect(() => {
     if (!activeLp) return
     setItemsByPath({})
     setCollapsedPaths(new Set())
     setSelected(null)
     setPreview('')
+    setTailing(false)
+    setTailStatus('')
     loadDir('.')
   }, [activeLp?.id])
   useEffect(() => {
-    if (!tailing || !activeLp || !selected) return
+    if (!tailRunId || !tailing || !activeLp || !selected) return
+    let intentionalClose = false
+    const currentRun = tailRunId
+    tailRunRef.current = currentRun
+    setTailStatus('connecting')
+    setMessage('正在连接动态跟踪...')
     const ws = new WebSocket(wsUrl(`/ws/tasks/${task.id}/log-paths/${activeLp.id}/tail?file=${encodeURIComponent(selected.path)}`))
-    ws.onmessage = e => { const msg = JSON.parse(e.data); if (msg.type === 'data') setPreview(v => v + msg.content); if (msg.type === 'error') setPreview(v => v + `\n[ERROR] ${msg.message}\n`) }
-    return () => ws.close()
-  }, [tailing, activeLp, selected])
+    ws.onopen = () => {
+      if (tailRunRef.current !== currentRun) return
+      setMessage('动态跟踪已连接，等待日志追加...')
+    }
+    ws.onmessage = e => {
+      if (tailRunRef.current !== currentRun) return
+      let msg
+      try { msg = JSON.parse(e.data) } catch { msg = {type:'data', content:e.data} }
+      if (msg.type === 'status' && msg.status === 'connected') {
+        setTailStatus('connected')
+        setMessage('动态跟踪中')
+      }
+      if (msg.type === 'data') {
+        setTailStatus('connected')
+        setMessage('动态跟踪中')
+        setPreview(v => v + msg.content)
+      }
+      if (msg.type === 'error') {
+        setTailStatus('error')
+        setMessage(`跟踪失败：${msg.message}`)
+        setPreview(v => v + `\n[ERROR] ${msg.message}\n`)
+      }
+    }
+    ws.onerror = () => {
+      if (tailRunRef.current !== currentRun) return
+      setTailStatus('error')
+      setMessage('跟踪连接异常，请重试。')
+    }
+    ws.onclose = () => {
+      if (intentionalClose || tailRunRef.current !== currentRun) return
+      setTailing(false)
+      setTailStatus('closed')
+      setMessage('跟踪连接已断开，可重新点击跟踪。')
+    }
+    return () => {
+      intentionalClose = true
+      ws.close()
+    }
+  }, [tailRunId, tailing, activeLp?.id, selected?.path, task.id])
   useEffect(() => {
     if (!logMenuOpen) return
     function closeMenu(e) { if (!logMenuRef.current?.contains(e.target)) setLogMenuOpen(false) }
@@ -385,12 +431,19 @@ export function TaskLogsWindow({ task, admin, minimized, zIndex, onClose, onMini
       if (isTouchNavigation()) await toggleDir(item)
       return
     }
-    setSelected(item); setTailing(false); setMessage(''); setFileLoading(true)
+    setSelected(item); setTailing(false); setTailStatus(''); setMessage(''); setFileLoading(true)
     if (item.size > 1024 * 1024) { setPreview(''); setMessage('文件较大，建议下载查看、指定行范围查看，或使用动态跟随。'); setFileLoading(false); return }
     try { setPreview(await api(`/tasks/${task.id}/log-paths/${activeLp.id}/preview?file=${encodeURIComponent(item.path)}&lines=300`)) }
     finally { setFileLoading(false) }
   }
-  async function previewRange() { if (!selected) return; setTailing(false); setFileLoading(true); try { setPreview(await api(`/tasks/${task.id}/log-paths/${activeLp.id}/preview?file=${encodeURIComponent(selected.path)}&start=${range.start}&end=${range.end}`)) } finally { setFileLoading(false) } }
+  async function previewRange() { if (!selected) return; setTailing(false); setTailStatus(''); setFileLoading(true); try { setPreview(await api(`/tasks/${task.id}/log-paths/${activeLp.id}/preview?file=${encodeURIComponent(selected.path)}&start=${range.start}&end=${range.end}`)) } finally { setFileLoading(false) } }
+  function startTail() {
+    if (!selected || fileLoading) return
+    followBottomRef.current = true
+    setPreview('')
+    setTailing(true)
+    setTailRunId(v => v + 1)
+  }
   async function clearLog() { if (!selected) return; await api(`/tasks/${task.id}/log-paths/${activeLp.id}/clear?file=${encodeURIComponent(selected.path)}`, {method:'POST'}); setConfirmLogAction(null); setPreview(''); setMessage('日志已清空') }
   async function deleteLog() { if (!selected) return; const path = selected.path; await api(`/tasks/${task.id}/log-paths/${activeLp.id}/file?file=${encodeURIComponent(path)}`, {method:'DELETE'}); setConfirmLogAction(null); setSelected(null); setPreview(''); setMessage('日志已删除'); await loadDir(parentPath(path)) }
   async function downloadLog() {
@@ -417,7 +470,7 @@ export function TaskLogsWindow({ task, admin, minimized, zIndex, onClose, onMini
     <div className="fullscreen-titlebar"><div><h2 style={{margin:0}}>任务日志：{task.name}</h2><div className="muted small">查看、下载和跟踪业务日志文件</div></div><div className="actions"><button className="secondary" onClick={onMinimize}><Minimize2 size={15}/>最小化</button><button className="ghost" onClick={onClose}><X size={15}/>关闭</button></div></div>
     {!task.log_paths?.length ? <Empty text="该任务未配置日志目录。"/> : <div className="log-browser fullscreen-log-browser">
       <aside className="log-tree"><div className="field"><label>日志目录</label><SelectBox value={activeLp?.id || ''} onChange={v=>setActiveLp(task.log_paths.find(lp=>lp.id===+v))} items={task.log_paths.map(lp=>({value:lp.id, label:lp.alias || lp.path}))}/></div>{renderTree('.')}</aside>
-      <section className="log-viewer fullscreen-log-viewer"><div className="toolbar"><div><strong>{selected?.path || '请选择日志文件'}</strong><div className="muted small">{fileLoading ? '正在打开文件...' : message || (tailing ? '动态跟踪中' : '小文件默认预览最近 300 行')}</div></div><div className="actions">{selected && <><button className="secondary" disabled={fileLoading} onClick={previewRange}>{fileLoading ? <Loader2 size={15}/> : null}按行查看</button><button className="ghost" disabled={fileLoading} onClick={()=>{followBottomRef.current=true; setPreview(''); setTailing(true)}}>跟踪</button><button className="ghost" disabled={fileLoading} onClick={downloadLog}>下载</button>{admin && <div className="file-menu-wrap" ref={logMenuRef}><button className="icon-btn ghost" title="日志设置" disabled={fileLoading} onClick={()=>setLogMenuOpen(v=>!v)}><Settings size={15}/></button>{logMenuOpen && <div className="file-menu"><button className="ghost danger-text" disabled={!selected} onClick={()=>{setConfirmLogAction('clear'); setLogMenuOpen(false)}}>清空日志</button><button className="ghost danger-text" disabled={!selected} onClick={()=>{setConfirmLogAction('delete'); setLogMenuOpen(false)}}><Trash2 size={15}/>删除日志</button></div>}</div>}</>}</div></div><div className="form-row"><Field label="开始行"><input type="number" value={range.start} onChange={e=>setRange({...range,start:+e.target.value})}/></Field><Field label="结束行"><input type="number" value={range.end} onChange={e=>setRange({...range,end:+e.target.value})}/></Field></div><pre ref={logConsoleRef} onScroll={updateFollowBottom} className="console fullscreen-console">{fileLoading ? '正在加载日志内容...' : preview || '选择左侧文件查看日志内容。'}</pre></section>
+      <section className="log-viewer fullscreen-log-viewer"><div className="toolbar"><div><strong>{selected?.path || '请选择日志文件'}</strong><div className="muted small">{fileLoading ? '正在打开文件...' : message || (tailing ? '动态跟踪中' : '小文件默认预览最近 300 行')}</div></div><div className="actions">{selected && <><button className="secondary" disabled={fileLoading} onClick={previewRange}>{fileLoading ? <Loader2 size={15}/> : null}按行查看</button><button className="ghost" disabled={fileLoading || tailStatus==='connecting'} onClick={startTail}>{tailStatus==='connecting' ? <Loader2 size={15}/> : null}{tailing ? '重新跟踪' : '跟踪'}</button><button className="ghost" disabled={fileLoading} onClick={downloadLog}>下载</button>{admin && <div className="file-menu-wrap" ref={logMenuRef}><button className="icon-btn ghost" title="日志设置" disabled={fileLoading} onClick={()=>setLogMenuOpen(v=>!v)}><Settings size={15}/></button>{logMenuOpen && <div className="file-menu"><button className="ghost danger-text" disabled={!selected} onClick={()=>{setConfirmLogAction('clear'); setLogMenuOpen(false)}}>清空日志</button><button className="ghost danger-text" disabled={!selected} onClick={()=>{setConfirmLogAction('delete'); setLogMenuOpen(false)}}><Trash2 size={15}/>删除日志</button></div>}</div>}</>}</div></div><div className="form-row"><Field label="开始行"><input type="number" value={range.start} onChange={e=>setRange({...range,start:+e.target.value})}/></Field><Field label="结束行"><input type="number" value={range.end} onChange={e=>setRange({...range,end:+e.target.value})}/></Field></div><pre ref={logConsoleRef} onScroll={updateFollowBottom} className="console fullscreen-console">{fileLoading ? '正在加载日志内容...' : preview || (tailing ? '已进入动态跟踪，等待日志追加...' : '选择左侧文件查看日志内容。')}</pre></section>
     </div>}
     {confirmLogAction && <ConfirmDialog zIndex={(zIndex || 80) + 1} title={confirmLogAction === 'clear' ? '清空日志' : '删除日志'} message={confirmLogAction === 'clear' ? '确认清空这个日志文件？' : '确认删除这个日志文件？'} detail={selected?.path} confirmText={confirmLogAction === 'clear' ? '清空日志' : '删除日志'} onCancel={()=>setConfirmLogAction(null)} onConfirm={confirmLogAction === 'clear' ? clearLog : deleteLog}/>}
   </div>

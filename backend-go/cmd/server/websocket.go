@@ -126,6 +126,9 @@ func (a *app) tailLogWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.WriteJSON(map[string]any{"type": "error", "message": err.Error()})
 		return
 	}
+	if err := conn.WriteJSON(map[string]any{"type": "status", "status": "connected"}); err != nil {
+		return
+	}
 	done := make(chan struct{})
 	closed := make(chan struct{})
 	go func() {
