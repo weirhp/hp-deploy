@@ -80,13 +80,65 @@ func (a *app) updateHost(w http.ResponseWriter, r *http.Request, admin user) {
 
 func (a *app) deleteHost(w http.ResponseWriter, r *http.Request, admin user) {
 	id := pathInt(r, "id")
-	var referenced int
-	_ = a.db.QueryRow(`SELECT COUNT(*) FROM hosts WHERE bastion_host_id=?`, id).Scan(&referenced)
-	if referenced > 0 {
-		writeError(w, 400, "Host is referenced as bastion")
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, 500, "删除主机失败: "+err.Error())
 		return
 	}
-	_, _ = a.db.Exec(`DELETE FROM hosts WHERE id=?`, id)
+	defer func() { _ = tx.Rollback() }()
+
+	var exists int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM hosts WHERE id=?`, id).Scan(&exists); err != nil {
+		writeError(w, 500, "删除主机失败: "+err.Error())
+		return
+	}
+	if exists == 0 {
+		writeError(w, 404, "主机不存在")
+		return
+	}
+	var referenced int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM hosts WHERE bastion_host_id=?`, id).Scan(&referenced); err != nil {
+		writeError(w, 500, "删除主机失败: "+err.Error())
+		return
+	}
+	if referenced > 0 {
+		writeError(w, 409, "该主机正被其他主机用作堡垒机，请先解除引用")
+		return
+	}
+	var active int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM execution_hosts WHERE host_id=? AND status IN ('pending','running')`, id).Scan(&active); err != nil {
+		writeError(w, 500, "删除主机失败: "+err.Error())
+		return
+	}
+	if active > 0 {
+		writeError(w, 409, "主机上有任务正在执行，请先取消执行后再删除")
+		return
+	}
+	statements := []string{
+		`UPDATE task_log_paths SET host_id=NULL WHERE host_id=?`,
+		`DELETE FROM task_host WHERE host_id=?`,
+		`DELETE FROM execution_log_chunks WHERE execution_host_id IN (SELECT id FROM execution_hosts WHERE host_id=?)`,
+		`DELETE FROM execution_hosts WHERE host_id=?`,
+	}
+	for _, statement := range statements {
+		if _, err := tx.Exec(statement, id); err != nil {
+			writeError(w, 500, "删除主机失败: "+err.Error())
+			return
+		}
+	}
+	result, err := tx.Exec(`DELETE FROM hosts WHERE id=?`, id)
+	if err != nil {
+		writeError(w, 500, "删除主机失败: "+err.Error())
+		return
+	}
+	if !oneRowAffected(result) {
+		writeError(w, 404, "主机不存在")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, 500, "删除主机失败: "+err.Error())
+		return
+	}
 	a.audit(&admin.ID, "delete_host", "hosts", map[string]any{"host_id": id})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

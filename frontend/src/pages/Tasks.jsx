@@ -26,7 +26,7 @@ export function Tasks({ user, onOpenTaskLogs, onOpenTaskHistory }) {
   const [descTask, setDescTask] = useState(null)
   const [page, setPage] = useState(1), [total, setTotal] = useState(0), [groupId, setGroupId] = useState('')
   const pageSize = 10
-  const { loading, error, run } = useAsync(async () => {
+  const { loading, error, run, setError } = useAsync(async () => {
     const params = new URLSearchParams({page:String(page), page_size:String(pageSize)})
     if (q.trim()) params.set('q', q.trim())
     if (groupId) params.set('group_id', groupId)
@@ -46,14 +46,20 @@ export function Tasks({ user, onOpenTaskLogs, onOpenTaskHistory }) {
     else run()
   }
   async function deleteTask(task) {
-    await api(`/tasks/${task.id}`, {method:'DELETE'})
-    setDeleting(null)
-    run()
+    setError('')
+    try {
+      await api(`/tasks/${task.id}`, {method:'DELETE'})
+      setDeleting(null)
+      if (rows.length === 1 && page > 1) setPage(page - 1)
+      else await run()
+    } catch(e) {
+      setError(e.message || String(e))
+    }
   }
   return <Page title="任务中心" desc="查看、执行和维护部署任务。普通用户只能查看与执行授权任务。" actions={admin && <button onClick={() => setEditor({...emptyTask})}><Plus size={16}/>新增任务</button>}>
     <div className="card"><div className="card-body"><div className="task-filters"><div className="searchbar"><Search size={18} className="muted"/><input placeholder="搜索任务名称或描述..." value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') search()}}/><button className="secondary" onClick={search}><Search size={16}/>搜索</button></div>{admin && <div className="group-filter"><SelectBox value={groupId} onChange={v=>{setGroupId(v); setPage(1)}} placeholder="全部分组" items={[{value:'', label:'全部分组'}, ...groups.map(g=>({value:g.id, label:g.name}))]}/></div>}<button className="secondary" onClick={run}><RefreshCw size={16}/>刷新</button></div>{error && <div className="error">{error}</div>}{loading ? <FullInlineLoader/> : rows.length ? <><TaskTable rows={rows} admin={admin} onShowDescription={setDescTask} onRun={setRunner} onEdit={setEditor} onLogs={onOpenTaskLogs} onHistory={onOpenTaskHistory} onCopy={t=>setEditor(copyTaskDraft(t))} onDelete={setDeleting}/><div className="pagination"><span className="muted small">共 {total} 条，第 {page} / {pages} 页</span><div className="actions"><button className="secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>上一页</button><button className="secondary" disabled={page>=pages} onClick={()=>setPage(page+1)}>下一页</button></div></div></> : <Empty text="暂无任务，点击右上角新增任务。"/>}</div></div>
     {editor && <TaskEditor task={editor} admin={admin} hosts={hosts} groups={groups} notifications={notifications} tasks={rows} onClose={() => { setEditor(null); run() }}/>} {runner && <RunModal task={runner} onClose={() => { setRunner(null); run() }}/>}
-    {deleting && <ConfirmDialog title="删除任务" message={`确认删除任务「${deleting.name}」？`} detail="删除后将无法再执行该任务，相关配置和日志目录绑定也会被移除。" confirmText="删除任务" onCancel={()=>setDeleting(null)} onConfirm={()=>deleteTask(deleting)}/>}
+    {deleting && <ConfirmDialog title="删除任务" message={`确认删除任务「${deleting.name}」？`} detail="删除后将无法再执行该任务，相关配置、日志目录绑定和执行历史也会被移除。" confirmText="删除任务" onCancel={()=>setDeleting(null)} onConfirm={()=>deleteTask(deleting)}/>}
     {descTask && <TaskDescriptionModal task={descTask} onClose={()=>setDescTask(null)}/>}
   </Page>
 }

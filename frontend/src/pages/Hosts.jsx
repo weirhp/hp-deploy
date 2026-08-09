@@ -11,6 +11,7 @@ import { isTouchNavigation } from '../utils/responsive'
 export function Hosts({ onOpenFiles, onOpenTerminal }) {
   const emptyHost = {name:'',address:'',port:22,username:'',auth_type:'password',credential_id:'',password:'',private_key:'',is_bastion:false,bastion_host_id:'',description:''}
   const [rows,setRows]=useState([]), [keys,setKeys]=useState([]), [q,setQ]=useState(''), [form,setForm]=useState(emptyHost), [creating,setCreating]=useState(false), [editing,setEditing]=useState(null), [message,setMessage]=useState('')
+  const [deleting,setDeleting]=useState(null)
   const { loading, error, run } = useAsync(async()=>{setRows(await api('/hosts')); setKeys(await api('/ssh-keys'))})
   useEffect(() => { run() }, [])
   const filtered = rows.filter(h => !q || [h.name,h.address,h.username,h.description].some(v => (v || '').toLowerCase().includes(q.toLowerCase())))
@@ -27,14 +28,25 @@ export function Hosts({ onOpenFiles, onOpenTerminal }) {
     setForm(emptyHost); setCreating(false); setEditing(null); run()
   }
   async function test(h){ setMessage(`正在测试 ${h.name}...`); const r=await api(`/hosts/${h.id}/test`,{method:'POST'}); setMessage(`${h.name}: ${r.ok ? '连接成功' : '连接失败'} ${r.stderr || r.stdout || ''}`) }
+  async function deleteHost(h){
+    try {
+      await api(`/hosts/${h.id}`, {method:'DELETE'})
+      setDeleting(null)
+      setMessage(`主机「${h.name}」已删除`)
+      await run()
+    } catch(e) {
+      setMessage(e.message || String(e))
+    }
+  }
   function startEdit(h){ setEditing(h); setForm({...emptyHost, ...h, credential_id:h.credential_id || '', bastion_host_id:h.bastion_host_id || '', password:'', private_key:''}) }
   return <Page title="主机管理" desc="搜索、管理 SSH 主机，打开 Web 终端并在线查看编辑系统文件。" actions={<button onClick={()=>setCreating(true)}><Plus size={15}/>新增主机</button>}>
     <div className="card"><div className="card-body">
       <div className="searchbar"><Search size={18} className="muted"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索主机名称、地址、SSH 用户..."/><button className="secondary" onClick={run}><RefreshCw size={15}/>刷新</button></div>
       {message && <div className="notice" style={{marginBottom:12}}>{message}</div>}{error && <div className="error">{error}</div>}
-      {loading ? <FullInlineLoader/> : filtered.length ? <div className="table-wrap"><table><thead><tr><th>主机</th><th>地址</th><th>认证</th><th>连接</th><th>操作</th></tr></thead><tbody>{filtered.map(h=><tr key={h.id}><td><strong>{h.name}</strong><div className="muted small">{h.description||'无描述'}</div></td><td>{h.username}@{h.address}:{h.port}</td><td><span className="badge">{h.auth_type === 'key' ? '密钥' : '密码'}</span>{h.credential && <div className="muted small">{h.credential.name}</div>}</td><td>{h.is_bastion ? <span className="badge success">堡垒机</span> : h.bastion_host ? <><span className="badge warning">经堡垒机</span><div className="muted small">{h.bastion_host.name}</div></> : <span className="muted small">直连</span>}</td><td><div className="actions"><button className="secondary" onClick={()=>test(h)}><Activity size={15}/>测试</button><button className="ghost" onClick={()=>startEdit(h)}><Settings size={15}/>编辑</button><button onClick={()=>onOpenTerminal(h)}><TerminalSquare size={15}/>打开终端</button><button className="ghost" onClick={()=>onOpenFiles(h)}><FileCode2 size={15}/>系统文件</button></div></td></tr>)}</tbody></table></div> : <Empty text="暂无主机，点击右上角新增主机。"/>}
+      {loading ? <FullInlineLoader/> : filtered.length ? <div className="table-wrap"><table><thead><tr><th>主机</th><th>地址</th><th>认证</th><th>连接</th><th>操作</th></tr></thead><tbody>{filtered.map(h=><tr key={h.id}><td><strong>{h.name}</strong><div className="muted small">{h.description||'无描述'}</div></td><td>{h.username}@{h.address}:{h.port}</td><td><span className="badge">{h.auth_type === 'key' ? '密钥' : '密码'}</span>{h.credential && <div className="muted small">{h.credential.name}</div>}</td><td>{h.is_bastion ? <span className="badge success">堡垒机</span> : h.bastion_host ? <><span className="badge warning">经堡垒机</span><div className="muted small">{h.bastion_host.name}</div></> : <span className="muted small">直连</span>}</td><td><div className="actions"><button className="secondary" onClick={()=>test(h)}><Activity size={15}/>测试</button><button className="ghost" onClick={()=>startEdit(h)}><Settings size={15}/>编辑</button><button onClick={()=>onOpenTerminal(h)}><TerminalSquare size={15}/>打开终端</button><button className="ghost" onClick={()=>onOpenFiles(h)}><FileCode2 size={15}/>系统文件</button><button className="ghost danger-text" onClick={()=>setDeleting(h)}><Trash2 size={15}/>删除</button></div></td></tr>)}</tbody></table></div> : <Empty text="暂无主机，点击右上角新增主机。"/>}
     </div></div>
     {(creating || editing) && <HostEditModal form={form} setForm={setForm} keys={keys} hosts={rows} editing={Boolean(editing)} onSave={saveHost} onClose={()=>{setCreating(false); setEditing(null); setForm(emptyHost)}}/>}
+    {deleting && <ConfirmDialog title="删除主机" message={`确认删除主机「${deleting.name}」？`} detail="主机的任务绑定和该主机的历史执行明细将一并移除，此操作无法撤销。" confirmText="删除主机" onCancel={()=>setDeleting(null)} onConfirm={()=>deleteHost(deleting)}/>}
   </Page>
 }
 

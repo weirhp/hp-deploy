@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -84,9 +85,72 @@ func (a *app) updateTask(w http.ResponseWriter, r *http.Request, admin user) {
 
 func (a *app) deleteTask(w http.ResponseWriter, r *http.Request, admin user) {
 	id := pathInt(r, "id")
-	_, _ = a.db.Exec(`DELETE FROM tasks WHERE id=?`, id)
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, 500, "删除任务失败: "+err.Error())
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var exists int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM tasks WHERE id=?`, id).Scan(&exists); err != nil {
+		writeError(w, 500, "删除任务失败: "+err.Error())
+		return
+	}
+	if exists == 0 {
+		writeError(w, 404, "任务不存在")
+		return
+	}
+
+	var active int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM executions WHERE task_id=? AND status IN ('queued','pending','running')`, id).Scan(&active); err != nil {
+		writeError(w, 500, "删除任务失败: "+err.Error())
+		return
+	}
+	if active > 0 {
+		writeError(w, 409, "任务正在排队或执行中，请先取消执行后再删除")
+		return
+	}
+
+	statements := []string{
+		`UPDATE task_params SET source_task_id=NULL WHERE source_task_id=?`,
+		`UPDATE health_checks SET task_id=NULL WHERE task_id=?`,
+		`DELETE FROM execution_log_chunks WHERE execution_host_id IN (SELECT eh.id FROM execution_hosts eh JOIN executions e ON e.id=eh.execution_id WHERE e.task_id=?)`,
+		`DELETE FROM execution_hosts WHERE execution_id IN (SELECT id FROM executions WHERE task_id=?)`,
+		`DELETE FROM executions WHERE task_id=?`,
+		`DELETE FROM task_host WHERE task_id=?`,
+		`DELETE FROM task_group_rel WHERE task_id=?`,
+		`DELETE FROM task_notification_rel WHERE task_id=?`,
+		`DELETE FROM api_key_task_rel WHERE task_id=?`,
+		`DELETE FROM task_log_paths WHERE task_id=?`,
+		`DELETE FROM task_params WHERE task_id=?`,
+	}
+	for _, statement := range statements {
+		if _, err := tx.Exec(statement, id); err != nil {
+			writeError(w, 500, "删除任务失败: "+err.Error())
+			return
+		}
+	}
+	result, err := tx.Exec(`DELETE FROM tasks WHERE id=?`, id)
+	if err != nil {
+		writeError(w, 500, "删除任务失败: "+err.Error())
+		return
+	}
+	if !oneRowAffected(result) {
+		writeError(w, 404, "任务不存在")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, 500, "删除任务失败: "+err.Error())
+		return
+	}
 	a.audit(&admin.ID, "delete_task", "tasks", map[string]any{"task_id": id})
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func oneRowAffected(result sql.Result) bool {
+	rows, err := result.RowsAffected()
+	return err == nil && rows == 1
 }
 
 func (a *app) copyTask(w http.ResponseWriter, r *http.Request, admin user) {
