@@ -391,6 +391,18 @@ tr.active-row td { background: var(--primary-soft); }
 }
 .health-filters .searchbar { margin-bottom: 0; }
 .health-filter-status { margin-bottom: 0; }
+.task-name-link {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+}
+.task-name-link:hover { background: transparent; color: var(--primary-2); text-decoration: underline; }
 .task-desc-summary {
   display: block;
   min-height: 0;

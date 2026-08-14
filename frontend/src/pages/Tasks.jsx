@@ -105,13 +105,13 @@ function TaskTable({ rows, admin, onShowDescription, onRun, onEdit, onLogs, onHi
   }
   return <>
     <div className="table-wrap"><table><thead><tr><th>任务</th><th>分组</th><th>目标主机</th><th>最后执行时间</th><th className="execution-cell">最后执行</th><th>参数</th><th>操作</th></tr></thead><tbody>{rows.map(t => <tr key={t.id}>
-      <td><strong>{t.name}</strong><TaskDescriptionSummary task={t} onShow={onShowDescription}/></td>
+      <td><button className="task-name-link" title="查看任务描述" onClick={()=>onShowDescription(t)}>{t.name}</button><TaskDescriptionSummary task={t} onShow={onShowDescription}/></td>
       <td>{t.task_groups?.map(g => <span className="pill" key={g.id}>{g.name}</span>)}</td>
       <td>{t.hosts?.map(h => <span className="pill" key={h.id}>{h.name}</span>)}</td>
       <td>{t.last_execution ? <span className="small">{formatExecutionTime(t.last_execution)}</span> : <span className="muted small">暂无</span>}</td>
       <td className="execution-cell">{t.last_execution ? <><div className="muted small">#{t.last_execution.id}</div><span className={`badge ${t.last_execution.status==='success'?'success':t.last_execution.status==='failed'?'danger':'warning'}`}>{t.last_execution.status}</span></> : <span className="muted small">暂无</span>}</td>
       <td><span className="badge">{t.params?.length || 0} 个</span></td>
-      <td><div className="actions">{t.active_execution ? <><button className="secondary" disabled><Loader2 size={15}/>{t.active_execution.status === 'queued' ? '排队中' : '执行中'}</button><button className="success" onClick={() => onHistory(t, t.active_execution.id)}><History size={15}/>控制台</button></> : <button className="success" onClick={() => onRun(t)}><Play size={15}/>执行</button>}<button className="secondary" onClick={() => onHistory(t)}><History size={15}/>执行历史</button><button className="ghost" onClick={() => onLogs(t)}>日志</button>{admin && <button className="icon-btn ghost" title="任务设置" onPointerDown={e=>e.stopPropagation()} onClick={e=>openTaskMenu(e, t)}><Settings size={15}/></button>}{!admin && <button className="ghost" onClick={() => onEdit(t)}><Settings size={15}/>查看</button>}</div></td>
+      <td><div className="actions">{t.active_execution ? <><button className="secondary" disabled><Loader2 size={15}/>{t.active_execution.status === 'queued' ? '排队中' : '执行中'}</button><button className="success" onClick={() => onHistory(t, t.active_execution.id)}><History size={15}/>控制台</button></> : <button className="success" onClick={() => onRun(t)}><Play size={15}/>执行</button>}<button className="secondary" onClick={() => onHistory(t)}><History size={15}/>执行历史</button><button className="ghost" onClick={() => onLogs(t)}>日志</button>{admin && <button className="icon-btn ghost" title="任务设置" onPointerDown={e=>e.stopPropagation()} onClick={e=>openTaskMenu(e, t)}><Settings size={15}/></button>}</div></td>
     </tr>)}</tbody></table></div>
     {menuTask && <div ref={menuRef} className="floating-task-menu" style={{left: menuPos.left, top: menuPos.top}} onPointerDown={e=>e.stopPropagation()}>
       <button className="ghost" onClick={()=>{setMenuTask(null); onEdit(menuTask)}}><Settings size={15}/>配置</button>
